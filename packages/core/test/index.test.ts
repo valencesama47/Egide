@@ -5,7 +5,7 @@ import * as core from "../src/index.js";
 // Pins the runtime surface of each entry point: every export must be listed here on purpose.
 describe("@egide-js/core exports", () => {
   it("exports the application API", () => {
-    expect(Object.keys(core).toSorted()).toEqual(["notFound", "reply", "secret"]);
+    expect(Object.keys(core).toSorted()).toEqual(["MemoryStore", "notFound", "reply", "secret"]);
   });
 });
 
@@ -13,6 +13,7 @@ describe("@egide-js/core/adapter exports", () => {
   it("exports the helpers adapters need", () => {
     expect(Object.keys(adapter).toSorted()).toEqual([
       "createJsonLogger",
+      "createStoreGuard",
       "hashActor",
       "hashIp",
       "ipRateKey",
