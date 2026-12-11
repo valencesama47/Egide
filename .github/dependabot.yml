@@ -7,6 +7,12 @@ updates:
     # Leaves a few days for a compromised release to be caught and unpublished.
     cooldown:
       default-days: 5
+    # @types/node tracks the oldest supported Node major (engines.node), otherwise
+    # code using newer Node APIs would type-check and fail on Node 24.
+    # Bump it together with engines.node.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       tooling:
         dependency-type: development
