@@ -6,8 +6,12 @@ import type {
   LogWriter,
   ProxyTrust,
   RateLimit,
+  RequestStore,
   ResolvedCoreOptions,
   ResolvedRateLimit,
+  StoreGuard,
+  StoreGuardOptions,
+  StoreResult,
   TrustProxy,
 } from "../src/adapter.js";
 import { readReply } from "../src/adapter.js";
@@ -19,18 +23,20 @@ import type {
   InputIssue,
   InputIssueDetails,
   LogEvent,
+  MemoryStoreOptions,
   Mode,
   ReplyHeaders,
   ReplyInit,
   Signal,
   Store,
 } from "../src/index.js";
-import { notFound, reply, secret, type NotFound, type Reply, type Secret } from "../src/index.js";
+import { MemoryStore, notFound, reply, secret, type NotFound, type Reply, type Secret } from "../src/index.js";
 
 test("runtime exports", () => {
-  expectTypeOf<keyof typeof core>().toEqualTypeOf<"notFound" | "reply" | "secret">();
+  expectTypeOf<keyof typeof core>().toEqualTypeOf<"MemoryStore" | "notFound" | "reply" | "secret">();
   expectTypeOf<keyof typeof adapter>().toEqualTypeOf<
     | "createJsonLogger"
+    | "createStoreGuard"
     | "hashActor"
     | "hashIp"
     | "ipRateKey"
@@ -57,6 +63,7 @@ test("type exports", () => {
       InputIssue,
       InputIssueDetails,
       LogEvent,
+      MemoryStoreOptions,
       Mode,
       NotFound,
       Reply,
@@ -68,8 +75,24 @@ test("type exports", () => {
     ]
   >().not.toBeAny();
   expectTypeOf<
-    [CoreOptions, LogWriter, ProxyTrust, RateLimit, ResolvedCoreOptions, ResolvedRateLimit, TrustProxy]
+    [
+      CoreOptions,
+      LogWriter,
+      ProxyTrust,
+      RateLimit,
+      RequestStore,
+      ResolvedCoreOptions,
+      ResolvedRateLimit,
+      StoreGuard,
+      StoreGuardOptions,
+      StoreResult<number>,
+      TrustProxy,
+    ]
   >().not.toBeAny();
+});
+
+test("MemoryStore implements Store", () => {
+  expectTypeOf<MemoryStore>().toExtend<Store>();
 });
 
 test("secret() wraps the schema output", () => {
