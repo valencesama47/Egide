@@ -1,0 +1,147 @@
+import { parseDuration } from "./duration.js";
+import { parseTrustProxy, type ProxyTrust, type TrustProxy } from "./ip.js";
+import { createJsonLogger, type LogWriter } from "./logger.js";
+import type { Duration, Mode, Store } from "./types.js";
+
+export interface RateLimit {
+  max: number;
+  per: Duration;
+}
+
+export interface ResolvedRateLimit {
+  max: number;
+  windowMs: number;
+}
+
+/** Options shared by every adapter. Adapters extend this interface with their framework-specific options. */
+export interface CoreOptions {
+  mode: Mode;
+  store: Store;
+  hashKey: string;
+  trustProxy: TrustProxy;
+  /** Budget for all store calls of one request, in milliseconds. Default 50. */
+  storeTimeoutMs?: number;
+  /** Default 30. */
+  retentionDays?: number;
+  ipLimit?: RateLimit;
+  /** Maximum request body size in bytes. Default 102400. */
+  bodyLimit?: number;
+  /** Receives every event. Default: one JSON line per event on stdout. */
+  log?: LogWriter;
+}
+
+export interface ResolvedCoreOptions {
+  mode: Mode;
+  store: Store;
+  hashKey: string;
+  trustProxy: ProxyTrust;
+  storeTimeoutMs: number;
+  retentionDays: number;
+  ipLimit: ResolvedRateLimit | undefined;
+  bodyLimit: number;
+  log: LogWriter;
+}
+
+const MIN_HASH_KEY_BYTES = 32;
+
+const DEFAULTS = { storeTimeoutMs: 50, retentionDays: 30, bodyLimit: 102_400 } as const;
+
+// A store budget above 10 s would hold requests open, and ten years of retention is past any sane policy.
+const MAX_STORE_TIMEOUT_MS = 10_000;
+const MAX_RETENTION_DAYS = 3_650;
+// Egide buffers the whole body before validation, so the limit is also a memory bound per request.
+const MAX_BODY_LIMIT = 104_857_600;
+
+const STORE_METHODS = ["hit", "addScore", "getScore", "isolate", "isIsolated"] as const;
+
+/**
+ * Validates the framework-independent options and fills in defaults. Throws at startup on the first
+ * invalid option. Runtime checks matter here because JavaScript callers get no type errors.
+ */
+export function resolveCoreOptions(options: CoreOptions): ResolvedCoreOptions {
+  const input: unknown = options;
+  if (!isRecord(input)) {
+    throw new Error("egide: options must be an object");
+  }
+  return {
+    mode: parseMode(input.mode),
+    store: parseStore(input.store),
+    hashKey: parseHashKey(input.hashKey),
+    trustProxy: parseTrustProxy(input.trustProxy),
+    storeTimeoutMs: parseOptionalPositiveInteger(
+      input.storeTimeoutMs,
+      "storeTimeoutMs",
+      DEFAULTS.storeTimeoutMs,
+      MAX_STORE_TIMEOUT_MS,
+    ),
+    retentionDays: parseOptionalPositiveInteger(
+      input.retentionDays,
+      "retentionDays",
+      DEFAULTS.retentionDays,
+      MAX_RETENTION_DAYS,
+    ),
+    ipLimit: input.ipLimit === undefined ? undefined : resolveRateLimit(input.ipLimit, "ipLimit"),
+    bodyLimit: parseOptionalPositiveInteger(input.bodyLimit, "bodyLimit", DEFAULTS.bodyLimit, MAX_BODY_LIMIT),
+    log: parseLog(input.log),
+  };
+}
+
+/** Validates a `{ max, per }` limit. `name` only appears in error messages, for example "ipLimit". */
+export function resolveRateLimit(value: unknown, name: string): ResolvedRateLimit {
+  if (!isRecord(value)) {
+    throw new Error(`egide: ${name} must be an object with max and per`);
+  }
+  return {
+    max: parsePositiveInteger(value.max, `${name}.max`),
+    windowMs: parseDuration(value.per, `${name}.per`),
+  };
+}
+
+function parseMode(value: unknown): Mode {
+  if (value !== "observe" && value !== "enforce") {
+    throw new Error('egide: mode must be "observe" or "enforce"');
+  }
+  return value;
+}
+
+function parseStore(value: unknown): Store {
+  if (!isRecord(value) || !STORE_METHODS.every((method) => typeof value[method] === "function")) {
+    throw new Error(`egide: store must implement ${STORE_METHODS.join(", ")}`);
+  }
+  return value as unknown as Store;
+}
+
+function parseHashKey(value: unknown): string {
+  if (typeof value !== "string" || Buffer.byteLength(value, "utf8") < MIN_HASH_KEY_BYTES) {
+    throw new Error(`egide: hashKey must be a string of at least ${String(MIN_HASH_KEY_BYTES)} bytes`);
+  }
+  return value;
+}
+
+function parseLog(value: unknown): LogWriter {
+  if (value === undefined) {
+    return createJsonLogger();
+  }
+  if (typeof value !== "function") {
+    throw new Error("egide: log must be a function");
+  }
+  return value as LogWriter;
+}
+
+function parseOptionalPositiveInteger(value: unknown, name: string, fallback: number, max?: number): number {
+  return value === undefined ? fallback : parsePositiveInteger(value, name, max);
+}
+
+function parsePositiveInteger(value: unknown, name: string, max?: number): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
+    throw new Error(`egide: ${name} must be a positive integer`);
+  }
+  if (max !== undefined && value > max) {
+    throw new Error(`egide: ${name} must be at most ${String(max)}`);
+  }
+  return value;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
