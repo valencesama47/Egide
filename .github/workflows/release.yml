@@ -1,0 +1,188 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: release-version
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      has-changesets: ${{ steps.changesets.outputs.has-changesets }}
+      needs-publish: ${{ steps.unpublished.outputs.needs-publish }}
+    steps:
+      # Pull requests opened with GITHUB_TOKEN do not trigger workflows, so the
+      # "Version Packages" PR would never get CI. A GitHub App token avoids that;
+      # without the app configured, the default token is used (docs/releasing.md).
+      - id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      # Without publish-script the action only opens or updates the "Version Packages" PR.
+      # It pushes through the GitHub API with the token below, so no git credentials are kept.
+      - id: changesets
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          github-token: ${{ steps.app-token.outputs.token || github.token }}
+        env:
+          # Read by @changesets/changelog-github to link pull requests and authors.
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+      # Lets the next jobs, and the environment approval, start only when a version is missing on npm.
+      - id: unpublished
+        if: steps.changesets.outputs.has-changesets == 'false'
+        run: |
+          missing=$(node scripts/unpublished-packages.mjs)
+          if [ -n "$missing" ]; then
+            printf 'Not on npm yet:\n%s\n' "$missing"
+            echo "needs-publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "needs-publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Runs the dev tooling with read-only permissions: no git write access and no
+  # OIDC token, so a compromised dev dependency cannot publish or push.
+  build:
+    name: Build release tarballs
+    needs: version
+    if: needs.version.outputs.has-changesets == 'false' && needs.version.outputs.needs-publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test
+      - run: pnpm check:package
+      # pnpm pack rewrites workspace: ranges into real version ranges.
+      - name: Pack versions missing from npm
+        run: |
+          mkdir -p "$RUNNER_TEMP/packs"
+          # A separate assignment so a failing npm lookup stops the step with its own error.
+          dirs=$(node scripts/unpublished-packages.mjs)
+          for dir in $dirs; do
+            (cd "$dir" && pnpm pack --pack-destination "$RUNNER_TEMP/packs")
+          done
+          ls -l "$RUNNER_TEMP/packs"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-tarballs
+          path: ${{ runner.temp }}/packs/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  # Only npm runs here: no checkout, no dependency install.
+  publish:
+    name: Publish to npm
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    permissions:
+      # OIDC token for npm trusted publishing and provenance. Trusted publishing
+      # can only be configured on packages that already exist on npm, so the first
+      # 0.0.0 placeholders are published by hand (see docs/releasing.md).
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Require npm 11.5.1 or later for trusted publishing
+        run: |
+          version=$(npm --version)
+          # The single-quoted block is JavaScript; ${...} is a template literal, not a shell expansion.
+          # shellcheck disable=SC2016
+          node -e '
+            const [major, minor, patch] = process.argv[1].split(".").map(Number);
+            const ok = major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1)));
+            if (!ok) {
+              console.error(`npm ${process.argv[1]} cannot use trusted publishing, 11.5.1 or later is required`);
+              process.exit(1);
+            }
+          ' "$version"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tarballs
+          path: ${{ runner.temp }}/packs
+      # Skips versions already on npm, so re-running the job after a partial failure is safe.
+      # Only a 404 means "not published"; any other npm view error stops the job.
+      - name: Publish tarballs
+        run: |
+          for tgz in "$RUNNER_TEMP"/packs/*.tgz; do
+            spec=$(tar -xzOf "$tgz" package/package.json | node -p "const p = JSON.parse(require('node:fs').readFileSync(0, 'utf8')); p.name + '@' + p.version")
+            version=${spec##*@}
+            # stderr kept apart: an npm warning alone must not read as "already published".
+            if found=$(npm view "$spec" version 2> "$RUNNER_TEMP/npm-view.err"); then
+              if [ "$found" = "$version" ]; then
+                echo "$spec is already published"
+                continue
+              fi
+            elif ! grep -q E404 "$RUNNER_TEMP/npm-view.err"; then
+              cat "$RUNNER_TEMP/npm-view.err"
+              exit 1
+            fi
+            npm publish "$tgz" --provenance --access public
+          done
+
+  # Plain git, no dependency install: creates the @egide-js/<name>@<version> tags
+  # changesets expects and pushes the ones missing on the remote.
+  tag:
+    name: Push release tags
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: publish-tags
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Create and push tags
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # An overlapping run may have pushed tags since the checkout.
+          git fetch --tags --force origin
+          for manifest in packages/*/package.json; do
+            tag=$(node -p "const p = require('./$manifest'); p.private === true ? '' : p.name + '@' + p.version")
+            if [ -z "$tag" ] || git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+              continue
+            fi
+            git tag -a "$tag" -m "$tag"
+            git push origin "refs/tags/$tag"
+          done

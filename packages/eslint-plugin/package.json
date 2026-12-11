@@ -1,0 +1,47 @@
+{
+  "name": "@egide-js/eslint-plugin",
+  "version": "0.0.0",
+  "description": "ESLint rules for Egide",
+  "keywords": [
+    "eslint",
+    "eslintplugin",
+    "eslint-plugin",
+    "security",
+    "express"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/valencesama47/Egide.git",
+    "directory": "packages/eslint-plugin"
+  },
+  "homepage": "https://github.com/valencesama47/Egide/tree/main/packages/eslint-plugin#readme",
+  "bugs": {
+    "url": "https://github.com/valencesama47/Egide/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "peerDependencies": {
+    "eslint": "^10"
+  },
+  "devDependencies": {
+    "eslint": "^10.16.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

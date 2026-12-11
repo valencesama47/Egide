@@ -1,0 +1,51 @@
+{
+  "name": "@egide-js/express",
+  "version": "0.0.0",
+  "description": "Express 5 adapter for Egide",
+  "keywords": [
+    "security",
+    "access-control",
+    "express",
+    "zod"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/valencesama47/Egide.git",
+    "directory": "packages/express"
+  },
+  "homepage": "https://github.com/valencesama47/Egide/tree/main/packages/express#readme",
+  "bugs": {
+    "url": "https://github.com/valencesama47/Egide/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "peerDependencies": {
+    "@egide-js/core": "workspace:^",
+    "express": "^5",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@egide-js/core": "workspace:^",
+    "@types/express": "^5.0.6",
+    "express": "^5.3.0",
+    "zod": "^4.6.7"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

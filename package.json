@@ -1,0 +1,40 @@
+{
+  "name": "egide-monorepo",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Workspace root for the Egide packages",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/valencesama47/Egide.git"
+  },
+  "type": "module",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "typecheck": "tsc -b && tsc -p packages/core/test && tsc -p packages/express/test && tsc -p packages/eslint-plugin/test && tsc -p scripts",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run --coverage",
+    "check:package": "node scripts/check-package.mjs",
+    "changeset": "changeset"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@changesets/changelog-github": "^2.0.1",
+    "@changesets/cli": "^3.1.0",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.5",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.16.0",
+    "publint": "^0.3.25",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.75.0",
+    "typescript-native": "npm:typescript@^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

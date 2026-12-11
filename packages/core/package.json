@@ -1,0 +1,47 @@
+{
+  "name": "@egide-js/core",
+  "version": "0.0.0",
+  "description": "Framework-agnostic access rules, input validation and rate limits for Node.js APIs",
+  "keywords": [
+    "security",
+    "access-control",
+    "validation",
+    "rate-limit",
+    "zod"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/valencesama47/Egide.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/valencesama47/Egide/tree/main/packages/core#readme",
+  "bugs": {
+    "url": "https://github.com/valencesama47/Egide/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "peerDependencies": {
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "zod": "^4.6.7"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

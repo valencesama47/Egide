@@ -1,0 +1,75 @@
+# Early warning for upstream releases: the F09 startup scan reads private
+# Express router structures (see docs/internals.md), so a new express or
+# router release can break it without any change on our side. The older
+# combinations keep the router < 2.3 branches of the canary test running.
+name: Compat
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: express ${{ matrix.deps.express }}, router ${{ matrix.deps.router }}, zod ${{ matrix.deps.zod }} on Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
+        deps:
+          # Lowest versions allowed by the peer ranges.
+          - { express: "5.0.0", router: "2.0.0", zod: "4.0.0" }
+          # Lowest router accepted by the latest express.
+          - { express: "latest", router: "2.2.0", zod: "latest" }
+          - { express: "latest", router: "latest", zod: "latest" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      # Overrides also reach router, which is only a transitive dependency of express,
+      # and ignore express's own range so a new router major shows up here first.
+      # Merge these entries by hand if pnpm-workspace.yaml ever gets an overrides key.
+      - name: Override express, router and zod
+        env:
+          EXPRESS: ${{ matrix.deps.express }}
+          ROUTER: ${{ matrix.deps.router }}
+          ZOD: ${{ matrix.deps.zod }}
+        run: |
+          printf '\noverrides:\n  express: "%s"\n  router: "%s"\n  zod: "%s"\n' "$EXPRESS" "$ROUTER" "$ZOD" >> pnpm-workspace.yaml
+          pnpm install --no-frozen-lockfile
+      - name: Resolved versions
+        run: pnpm why -r express router zod
+      - run: pnpm build
+      - run: pnpm exec vitest run
+
+  report:
+    name: Report scheduled failure
+    needs: test
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Nightly compat run failed"
+          body="The nightly compat workflow failed: $RUN_URL. Check docs/internals.md against the new express, router or zod release."
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
