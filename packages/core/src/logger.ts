@@ -1,6 +1,10 @@
 import type { Incident } from "./types.js";
 
-/** One input.invalid issue. `path` only holds keys declared in the route schema, never client-sent key names. */
+/**
+ * One input.invalid issue. `path` only holds keys declared in the route schema and array indexes,
+ * never client-sent key names, except a path the application sets itself in a refine or superRefine
+ * (`ctx.addIssue({ path })`).
+ */
 export interface InputIssue {
   path: readonly (string | number)[];
   code: string;
@@ -21,7 +25,7 @@ export type LogEvent =
   | { type: "egide.not_installed"; at: string; route: string }
   | { type: "egide.unguarded_route"; at: string; route: string }
   | { type: "egide.body_already_parsed"; at: string; route: string }
-  | { type: "internal.error"; at: string; route: string; stage: "identify" | "who" | "handler"; error: unknown };
+  | { type: "internal.error"; at: string; route: string; stage: "identify" | "input" | "who" | "handler" | "pipeline"; error: unknown };
 
 export type LogWriter = (event: LogEvent) => void;
 
