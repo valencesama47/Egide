@@ -81,7 +81,7 @@ describe("createJsonLogger", () => {
     expect(logOnce({ type: "store.unavailable", at })).toEqual({ type: "store.unavailable", at });
   });
 
-  it.each(["egide.not_installed", "egide.unguarded_route", "egide.body_already_parsed"] as const)(
+  it.each(["egide.unguarded_route", "egide.body_already_parsed"] as const)(
     "writes %s with its route",
     (type) => {
       expect(logOnce({ type, at, route: "GET /accounts/:id" })).toEqual({ type, at, route: "GET /accounts/:id" });
@@ -92,6 +92,11 @@ describe("createJsonLogger", () => {
     const error = new TypeError("cannot read token abc123");
     const record = logOnce({ type: "internal.error", at, route: "GET /accounts/:id", stage: "who", error });
     expect(record).toEqual({ type: "internal.error", at, route: "GET /accounts/:id", stage: "who", error: { name: "TypeError" } });
+  });
+
+  it("writes only the error name for app.error", () => {
+    const record = logOnce({ type: "app.error", at, error: new TypeError("cannot read token abc123") });
+    expect(record).toEqual({ type: "app.error", at, error: { name: "TypeError" } });
   });
 
   it("names a thrown non-Error value without printing it", () => {

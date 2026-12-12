@@ -35,8 +35,14 @@
   },
   "peerDependencies": {
     "@egide-js/core": "workspace:^",
+    "@types/express": "^5",
     "express": "^5",
     "zod": "^4"
+  },
+  "peerDependenciesMeta": {
+    "@types/express": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@egide-js/core": "workspace:^",

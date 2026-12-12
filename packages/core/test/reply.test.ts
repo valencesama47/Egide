@@ -69,6 +69,12 @@ describe("reply", () => {
     );
   });
 
+  it.each(["Trailer", "Connection", "Keep-Alive", "Upgrade"])("refuses the %s header", (name) => {
+    expect(() => reply({ status: 200, headers: { [name]: "x" } })).toThrow(
+      `egide: reply cannot set the ${name.toLowerCase()} header`,
+    );
+  });
+
   it("refuses a header set twice with different cases", () => {
     expect(() => reply({ status: 200, headers: { Location: "/a", location: "/b" } })).toThrow(
       "egide: reply header location is set twice",

@@ -4,17 +4,21 @@ import type { InputSchema } from "./schema/infer.js";
 
 /**
  * The request body as read by the adapter, which owns parsing and the size limit. Bad JSON, a body
- * over the limit or a non-JSON content type with a non-empty body are all "invalid".
+ * over the limit or a non-JSON content type with a non-empty body are all "invalid". "aborted" means
+ * the client left before the end of the body.
  */
 export type BodyResult =
   | { readonly kind: "empty" }
   | { readonly kind: "json"; readonly value: unknown }
-  | { readonly kind: "invalid" };
+  | { readonly kind: "invalid" }
+  | { readonly kind: "aborted" };
+
+type ReceivedBody = Exclude<BodyResult, { kind: "aborted" }>;
 
 export interface RawInput {
   readonly params: Readonly<Record<string, unknown>>;
   readonly query: Readonly<Record<string, unknown>>;
-  readonly body: BodyResult;
+  readonly body: ReceivedBody;
 }
 
 export interface InputFailure {
@@ -93,7 +97,7 @@ async function validateRecord(
   return { value: undefined, issues: [{ path: [slot], code: "unrecognized_keys" }], unknownKeys };
 }
 
-async function validateBody(schema: InputSchema | undefined, body: BodyResult): Promise<SlotResult> {
+async function validateBody(schema: InputSchema | undefined, body: ReceivedBody): Promise<SlotResult> {
   if (body.kind === "invalid") {
     return { value: undefined, issues: [{ path: ["body"], code: "invalid_body" }], unknownKeys: 0 };
   }

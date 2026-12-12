@@ -22,8 +22,17 @@ export interface NotFound {
   readonly kind: "notFound";
 }
 
-// The adapter computes these from the body it serializes; letting a handler set them would desync framing.
-const FORBIDDEN_HEADERS = new Set(["content-length", "content-type", "transfer-encoding"]);
+// The adapter and Node own the body framing and the connection. A Trailer header without chunked encoding
+// even makes Node throw while the response is written.
+const FORBIDDEN_HEADERS = new Set([
+  "connection",
+  "content-length",
+  "content-type",
+  "keep-alive",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
 
 const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
