@@ -1,5 +1,6 @@
 import type { Store } from "../types.js";
 import { MemoryStore } from "./memory-store.js";
+import { parseStore, STORE_METHODS } from "./store-shape.js";
 
 export type StoreResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false };
 
@@ -36,8 +37,6 @@ const COOL_DOWN_MS = 2_000;
 // Same bound as storeTimeoutMs. Above 2^31 - 1 ms, setTimeout would also fire after 1 ms.
 const MAX_TIMEOUT_MS = 10_000;
 const ALERT_INTERVAL_MS = 60_000;
-
-const STORE_METHODS = ["hit", "addScore", "getScore", "isolate", "isIsolated"] as const;
 
 /**
  * Wraps a store for the request pipeline. Each request gets `timeoutMs` of store time in total, so a
@@ -263,13 +262,6 @@ function throttle(onUnavailable: () => void, now: () => number): () => void {
       process.emitWarning("egide: onUnavailable threw", { code: "EGIDE_ALERT_FAILED" });
     }
   };
-}
-
-function parseStore(store: unknown): void {
-  const record = store as Record<string, unknown> | null;
-  if (typeof store !== "object" || record === null || !STORE_METHODS.every((method) => typeof record[method] === "function")) {
-    throw new Error(`egide: store must implement ${STORE_METHODS.join(", ")}`);
-  }
 }
 
 function parseOptions(options: StoreGuardOptions): Required<StoreGuardOptions> {
