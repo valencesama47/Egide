@@ -1,5 +1,12 @@
 # @egide-js/express
 
+## 0.1.0
+
+### Patch Changes
+
+- Updated dependencies [[`67b7049`](https://github.com/valencesama47/Egide/commit/67b704975b5786ea82ab14ea9a1dc1e9e308ec6b), [`4ccec8d`](https://github.com/valencesama47/Egide/commit/4ccec8d94454d62f19f1b88801a23b7b6e6013ba), [`7a77d36`](https://github.com/valencesama47/Egide/commit/7a77d3657d4b27f4349e306e8213c519fdbbe42c)]:
+  - @egide-js/core@0.1.0
+
 ## 0.0.1
 
 ### Patch Changes

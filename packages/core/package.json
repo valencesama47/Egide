@@ -1,6 +1,6 @@
 {
   "name": "@egide-js/core",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Framework-agnostic access rules, input validation and rate limits for Node.js APIs",
   "keywords": [
     "security",

@@ -1,6 +1,6 @@
 {
   "name": "@egide-js/express",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Express 5 adapter for Egide",
   "keywords": [
     "security",
