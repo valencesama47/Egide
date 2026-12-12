@@ -6,5 +6,7 @@
     "declarationMap": false,
     "sourceMap": false
   },
-  "include": ["**/*.ts", "../src/**/*.ts"]
+  "include": ["**/*.ts", "../src/**/*.ts"],
+  // Fixtures hold code that must fail to compile; route-errors.test.ts compiles them on their own.
+  "exclude": ["fixtures"]
 }

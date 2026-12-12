@@ -1,6 +1,7 @@
 import { parseDuration } from "./duration.js";
 import { parseTrustProxy, type ProxyTrust, type TrustProxy } from "./ip.js";
 import { createJsonLogger, type LogWriter } from "./logger.js";
+import { parseStore } from "./store/store-shape.js";
 import type { Duration, Mode, Store } from "./types.js";
 
 export interface RateLimit {
@@ -52,8 +53,6 @@ const MAX_RETENTION_DAYS = 3_650;
 // Egide buffers the whole body before validation, so the limit is also a memory bound per request.
 const MAX_BODY_LIMIT = 104_857_600;
 
-const STORE_METHODS = ["hit", "addScore", "getScore", "isolate", "isIsolated"] as const;
-
 /**
  * Validates the framework-independent options and fills in defaults. Throws at startup on the first
  * invalid option. Runtime checks matter here because JavaScript callers get no type errors.
@@ -102,13 +101,6 @@ function parseMode(value: unknown): Mode {
     throw new Error('egide: mode must be "observe" or "enforce"');
   }
   return value;
-}
-
-function parseStore(value: unknown): Store {
-  if (!isRecord(value) || !STORE_METHODS.every((method) => typeof value[method] === "function")) {
-    throw new Error(`egide: store must implement ${STORE_METHODS.join(", ")}`);
-  }
-  return value as unknown as Store;
 }
 
 function parseHashKey(value: unknown): string {
