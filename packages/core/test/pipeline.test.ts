@@ -178,7 +178,6 @@ describe("createPipeline", () => {
         status: 200,
         headers: { "Content-Type": JSON_TYPE, "Content-Length": "11" },
         body: Buffer.from('{"id":"a1"}'),
-        closeConnection: false,
       });
       expect(Object.isFrozen(outcome)).toBe(true);
       expect(Object.isFrozen(outcome.headers)).toBe(true);
@@ -199,7 +198,7 @@ describe("createPipeline", () => {
 
       const outcome = await run(request(route({ handler: () => undefined }), { token: "alice" }));
 
-      expect(outcome).toEqual({ status: 204, headers: {}, body: undefined, closeConnection: false });
+      expect(outcome).toEqual({ status: 204, headers: {}, body: undefined });
     });
 
     it("sends a reply with its status, headers and JSON body", async () => {
@@ -218,7 +217,7 @@ describe("createPipeline", () => {
 
       const outcome = await run(request(route({ handler }), { token: "alice" }));
 
-      expect(outcome).toEqual({ status: 202, headers: { "Set-Cookie": ["a=1", "b=2"] }, body: undefined, closeConnection: false });
+      expect(outcome).toEqual({ status: 202, headers: { "Set-Cookie": ["a=1", "b=2"] }, body: undefined });
     });
 
     it("answers the canonical 404 for notFound() without any incident", async () => {
@@ -301,7 +300,6 @@ describe("createPipeline", () => {
       const outcome = await run(req);
 
       expectError(outcome, 401, "unauthenticated");
-      expect(outcome.closeConnection).toBe(true);
       expect(req.readBody).not.toHaveBeenCalled();
       expect(events).toEqual([]);
       expect(await store.getScore(ipHash, 600_000)).toBe(0);
@@ -327,7 +325,6 @@ describe("createPipeline", () => {
       const second = await run(request(compiled));
 
       expectError(second, 429, "rate_limited");
-      expect(second.closeConnection).toBe(true);
     });
 
     it("applies ipLimit before identify, which is not called once the IP is blocked", async () => {
@@ -379,7 +376,6 @@ describe("createPipeline", () => {
       const outcome = await run(req);
 
       expectError(outcome, 500, "internal");
-      expect(outcome.closeConnection).toBe(true);
       expect(req.readBody).not.toHaveBeenCalled();
       expect(handler).not.toHaveBeenCalled();
       expect(events).toEqual([
@@ -395,7 +391,6 @@ describe("createPipeline", () => {
       const outcome = await run(req);
 
       expectError(outcome, 403, "forbidden");
-      expect(outcome.closeConnection).toBe(true);
       expect(req.readBody).not.toHaveBeenCalled();
     });
 
@@ -444,7 +439,6 @@ describe("createPipeline", () => {
         expect(outcome).toEqual(canonical);
         expect(outcome.body?.equals(canonical.body ?? Buffer.alloc(0))).toBe(true);
       }
-      expect(canonical.closeConnection).toBe(false);
       expect(handler).not.toHaveBeenCalled();
       expect(incidents(events)).toEqual([
         {
@@ -522,7 +516,6 @@ describe("createPipeline", () => {
       );
 
       expectError(outcome, 400, "invalid_input");
-      expect(outcome.closeConnection).toBe(false);
       expect(handler).not.toHaveBeenCalled();
       expect(events).toEqual([
         {
@@ -580,11 +573,8 @@ describe("createPipeline", () => {
         request(createAccount({ input: { body } }), { token: "alice", body: { kind: "json", value: { a: "x", c: 1, d: 2 } } }),
       );
 
-      expect(incidents(events).map((incident) => [incident.unknownKeys, incident.issues])).toEqual([
-        [1, [{ path: ["body"], code: "invalid_union" }]],
-        // Only unknown keys fail the first option, so Zod reports that option's issue directly.
-        [2, [{ path: ["body"], code: "unrecognized_keys" }]],
-      ]);
+      // The issue codes are left out: they differ between Zod 4.0 and 4.6.
+      expect(incidents(events).map((incident) => incident.unknownKeys)).toEqual([1, 2]);
     });
 
     it.each<[string, RequestInit]>([
@@ -666,6 +656,16 @@ describe("createPipeline", () => {
 
       expect((await run(request(route()))).status).toBe(401);
     });
+
+    it("stops without a signal when the client leaves while the body is read", async () => {
+      const { run, events } = setup();
+      const handler = vi.fn();
+
+      await run(request(createAccount({ handler }), { token: "alice", body: { kind: "aborted" } }));
+
+      expect(events).toEqual([]);
+      expect(handler).not.toHaveBeenCalled();
+    });
   });
 
   describe("rate limits", () => {
@@ -683,7 +683,6 @@ describe("createPipeline", () => {
       expectError(sixth, 429, "rate_limited");
       expect(sixth.headers["Retry-After"]).toBe("30");
       expect(Object.keys(sixth.headers).toSorted()).toEqual(["Content-Length", "Content-Type", "Retry-After"]);
-      expect(sixth.closeConnection).toBe(true);
       expect(incidents(events)).toEqual([
         {
           type: "incident",
@@ -1023,9 +1022,8 @@ describe("createPipeline", () => {
   });
 
   describe("safety net", () => {
-    function expectCanonical500(outcome: Outcome, closeConnection: boolean): void {
+    function expectCanonical500(outcome: Outcome): void {
       expectError(outcome, 500, "internal");
-      expect(outcome.closeConnection).toBe(closeConnection);
     }
 
     const pipelineError = { type: "internal.error", at: AT, route: "GET /accounts/:id", stage: "pipeline" };
@@ -1044,7 +1042,7 @@ describe("createPipeline", () => {
 
       const outcome = await run(req);
 
-      expectCanonical500(outcome, true);
+      expectCanonical500(outcome);
       expect(req.readBody).not.toHaveBeenCalled();
       expect(events).toEqual([{ ...pipelineError, error: expect.any(Error) as Error }]);
     });
@@ -1058,14 +1056,14 @@ describe("createPipeline", () => {
 
       const outcome = await run(request(route(), { token: "bob" }));
 
-      expectCanonical500(outcome, false);
+      expectCanonical500(outcome);
       expect(events).toEqual([{ ...pipelineError, error: expect.any(Error) as Error }]);
     });
 
-    it.each<[string, RequestInit, boolean]>([
-      ["after the body was read", { token: "bob" }, false],
-      ["before the body was read", { token: "" }, true],
-    ])("answers 500 when the clock's valueOf throws %s", async (_case, init, closeConnection) => {
+    it.each<[string, RequestInit]>([
+      ["after the body was read", { token: "bob" }],
+      ["before the body was read", { token: "" }],
+    ])("answers 500 when the clock's valueOf throws %s", async (_case, init) => {
       const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
       const clock = {
         valueOf(): number {
@@ -1077,9 +1075,11 @@ describe("createPipeline", () => {
       const pending = run(request(route(), init));
 
       await expect(pending).resolves.toBeDefined();
-      expectCanonical500(await pending, closeConnection);
+      expectCanonical500(await pending);
       expect(events).toEqual([]);
-      expect(warning).toHaveBeenCalledWith("egide: log threw", { code: "EGIDE_LOG_FAILED" });
+      expect(warning).toHaveBeenCalledWith("egide: internal.error event could not be built", {
+        code: "EGIDE_EVENT_FAILED",
+      });
     });
 
     it("answers 500 when the store guard throws", async () => {
@@ -1097,7 +1097,7 @@ describe("createPipeline", () => {
       };
       const pipeline = createPipeline<Native, User>({ options, storeGuard, identify: () => null });
 
-      expectCanonical500(await pipeline.run(request(route())), true);
+      expectCanonical500(await pipeline.run(request(route())));
     });
   });
 

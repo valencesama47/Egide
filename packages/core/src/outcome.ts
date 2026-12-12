@@ -5,12 +5,6 @@ export interface Outcome {
   readonly status: number;
   readonly headers: OutcomeHeaders;
   readonly body: Buffer | undefined;
-  /**
-   * True when the adapter must send `Connection: close`: a response decided before the body was read
-   * (401, 403, 429 or an early 500), so Node does not keep reading a body nobody wants. Always false
-   * on a 404, which must stay identical to the 404 of an unknown route (R01).
-   */
-  readonly closeConnection: boolean;
 }
 
 export type ErrorCode = "invalid_input" | "unauthenticated" | "forbidden" | "not_found" | "rate_limited" | "internal";
@@ -40,22 +34,23 @@ const ERRORS: Readonly<Record<ErrorCode, SerializedError>> = Object.freeze({
  * told apart from a route that does not exist.
  */
 export function notFoundOutcome(): Outcome {
-  return errorOutcome("not_found", false);
+  return errorOutcome("not_found");
 }
 
-export function errorOutcome(code: Exclude<ErrorCode, "rate_limited">, bodyWasRead: boolean): Outcome {
+/** For adapters too, which answer failures outside the pipeline with the same bytes. */
+export function errorOutcome(code: Exclude<ErrorCode, "rate_limited">): Outcome {
   const { status, body, headers } = ERRORS[code];
-  return freezeOutcome(status, headers, copy(body), !bodyWasRead && code !== "not_found");
+  return freezeOutcome(status, headers, copy(body));
 }
 
 /**
  * Retry-After is in whole seconds, rounded up and at least 1, so a client never retries inside the
- * window. Limits run before the body is read, so the connection is always closed.
+ * window.
  */
 export function rateLimitedOutcome(resetMs: number): Outcome {
   const { status, body, headers } = ERRORS.rate_limited;
   const seconds = Number.isFinite(resetMs) ? Math.max(1, Math.ceil(resetMs / 1000)) : 1;
-  return freezeOutcome(status, Object.freeze({ ...headers, "Retry-After": String(seconds) }), copy(body), true);
+  return freezeOutcome(status, Object.freeze({ ...headers, "Retry-After": String(seconds) }), copy(body));
 }
 
 /**
@@ -69,12 +64,12 @@ export function jsonOutcome(status: number, value: unknown, headers: OutcomeHead
     throw new TypeError("egide: handler result is not serializable to JSON");
   }
   const body = Buffer.from(json, "utf8");
-  return freezeOutcome(status, Object.freeze({ ...headers, ...jsonHeaders(body) }), body, false);
+  return freezeOutcome(status, Object.freeze({ ...headers, ...jsonHeaders(body) }), body);
 }
 
 /** For handler results without a body. */
 export function emptyOutcome(status: number, headers: OutcomeHeaders = EMPTY_HEADERS): Outcome {
-  return freezeOutcome(status, headers, undefined, false);
+  return freezeOutcome(status, headers, undefined);
 }
 
 function serializeError(status: number, code: ErrorCode): SerializedError {
@@ -88,13 +83,8 @@ function copy(body: Buffer): Buffer {
   return Buffer.from(body);
 }
 
-function freezeOutcome(
-  status: number,
-  headers: OutcomeHeaders,
-  body: Buffer | undefined,
-  closeConnection: boolean,
-): Outcome {
-  return Object.freeze({ status, headers, body, closeConnection });
+function freezeOutcome(status: number, headers: OutcomeHeaders, body: Buffer | undefined): Outcome {
+  return Object.freeze({ status, headers, body });
 }
 
 function jsonHeaders(body: Buffer): OutcomeHeaders {

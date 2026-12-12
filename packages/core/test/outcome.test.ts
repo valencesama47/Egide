@@ -9,7 +9,6 @@ describe("outcomes", () => {
       status: 404,
       headers: { "Content-Type": JSON_TYPE, "Content-Length": "21" },
       body: Buffer.from('{"error":"not_found"}'),
-      closeConnection: false,
     });
   });
 
@@ -19,21 +18,10 @@ describe("outcomes", () => {
     ["forbidden", 403],
     ["internal", 500],
   ] as const)("serializes %s with status %i", (code, status) => {
-    const outcome = errorOutcome(code, true);
+    const outcome = errorOutcome(code);
 
     expect(outcome.status).toBe(status);
     expect(outcome.body?.toString()).toBe(`{"error":"${code}"}`);
-    expect(outcome.closeConnection).toBe(false);
-    expect(errorOutcome(code, false).closeConnection).toBe(true);
-  });
-
-  it("never closes the connection on a 404, so it stays identical to an unknown route", () => {
-    expect(errorOutcome("not_found", false)).toEqual(notFoundOutcome());
-    expect(errorOutcome("not_found", true)).toEqual(notFoundOutcome());
-  });
-
-  it("closes the connection on a 429", () => {
-    expect(rateLimitedOutcome(1_000).closeConnection).toBe(true);
   });
 
   it("freezes outcomes and their headers", () => {
@@ -71,7 +59,6 @@ describe("outcomes", () => {
     const outcome = jsonOutcome(201, { id: 1 }, { Location: "/x" });
 
     expect(Object.keys(outcome.headers)).toEqual(["Location", "Content-Type", "Content-Length"]);
-    expect(outcome.closeConnection).toBe(false);
     expect(outcome.body?.toString()).toBe('{"id":1}');
   });
 
@@ -80,6 +67,6 @@ describe("outcomes", () => {
   });
 
   it("builds an empty outcome", () => {
-    expect(emptyOutcome(204)).toEqual({ status: 204, headers: {}, body: undefined, closeConnection: false });
+    expect(emptyOutcome(204)).toEqual({ status: 204, headers: {}, body: undefined });
   });
 });

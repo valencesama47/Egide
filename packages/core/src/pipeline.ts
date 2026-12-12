@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto";
 import { hashActor, hashIp } from "./hash.js";
 import { validateInput, type BodyResult, type InputCheck, type InputFailure } from "./input.js";
 import { ipRateKey, resolveClientIp } from "./ip.js";
-import type { LogEvent } from "./logger.js";
+import { createSafeLog, type LogEvent } from "./logger.js";
 import type { ResolvedCoreOptions, ResolvedRateLimit } from "./options.js";
 import { emptyOutcome, errorOutcome, jsonOutcome, rateLimitedOutcome, type Outcome } from "./outcome.js";
 import { readReply } from "./reply.js";
 import type { CompiledRoute, RouteInput } from "./route.js";
 import type { RequestStore, StoreGuard, StoreResult } from "./store/store-guard.js";
 import type { Actor } from "./types.js";
+import { createWarning } from "./warning.js";
 
 /** One request as the adapter sees it, before any check. `R` is the framework's own request type. */
 export interface PipelineRequest<R, U extends Actor = Actor> {
@@ -22,7 +23,10 @@ export interface PipelineRequest<R, U extends Actor = Actor> {
   /** Path parameters from the adapter's router, not validated yet. */
   readonly params: Readonly<Record<string, unknown>>;
   readonly query: Readonly<Record<string, unknown>>;
-  /** Called at most once, after the limits and the 401, so a request refused there never has its body read. Must not reject. */
+  /**
+   * Called at most once, after the limits and the 401, so a request refused there never has its body
+   * read. A rejection is a 500, so it is kept for faults of the application, not of the client.
+   */
   readBody(): Promise<BodyResult>;
 }
 
@@ -59,8 +63,6 @@ interface RequestContext<R, U extends Actor> {
   user: U | null;
   actorHash: string | undefined;
   ipHash: string | undefined;
-  /** Set before readBody is called, so a 500 from the safety net knows whether to close the connection. */
-  bodyRead: boolean;
 }
 
 // Default points. They become configurable with the 0.2 `risk` option.
@@ -76,11 +78,9 @@ const DAY_MS = 86_400_000;
 // Rate key when the socket address is missing or not an IP: the socket is already closed, or the app
 // listens on a Unix socket. resolveClientIp then returns undefined without reading X-Forwarded-For,
 // whatever trustProxy is, so an app on a Unix socket behind a proxy (nginx with trustProxy: 1 too)
-// puts every client in this one bucket. The adapter warns about that setup at startup.
+// puts every client in this one bucket. The adapter warns on the first such request, because the
+// listening address is not known yet when routes are mounted.
 const UNKNOWN_CLIENT = "unknown";
-
-// One warning a minute at most: a log callback that always fails would otherwise warn on every request.
-const LOG_WARNING_INTERVAL_MS = 60_000;
 
 /**
  * For adapters: the seven checks of a guarded request, in a fixed order. Created once per app;
@@ -93,19 +93,16 @@ const LOG_WARNING_INTERVAL_MS = 60_000;
 export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfig<R, U>): Pipeline<R, U> {
   const { options, identify, storeGuard, now, randomId } = parseConfig(config);
   const { mode, hashKey, trustProxy, ipLimit } = options;
-  // Typed as returning unknown: an async function passed from JavaScript returns a promise despite the void type.
-  const log: (event: LogEvent) => unknown = options.log;
+  const emit = createSafeLog(options.log);
+  const warnLostError = createWarning("egide: internal.error event could not be built", "EGIDE_EVENT_FAILED");
   const scoreTtlMs = options.retentionDays * DAY_MS;
-  let lastLogWarningAt = -Infinity;
 
   async function run(request: PipelineRequest<R, U>): Promise<Outcome> {
-    let ctx: RequestContext<R, U> | undefined;
     try {
       const store = storeGuard.forRequest();
-      ctx = { request, store, user: null, actorHash: undefined, ipHash: undefined, bodyRead: false };
-      return await runChecks(ctx);
+      return await runChecks({ request, store, user: null, actorHash: undefined, ipHash: undefined });
     } catch (error) {
-      return failSafe(request, error, ctx?.bodyRead === true);
+      return failSafe(request, error);
     }
   }
 
@@ -117,7 +114,7 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
     }
     const caller = requireUser(request.route, ctx.user);
     if (caller === undefined) {
-      return errorOutcome("unauthenticated", false);
+      return errorOutcome("unauthenticated");
     }
     const checked = await readInput(ctx);
     if (!checked.ok) {
@@ -142,7 +139,7 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
       ctx.user = user;
     } catch (error) {
       logInternalError(ctx, "identify", error);
-      return errorOutcome("internal", false);
+      return errorOutcome("internal");
     }
     if (ctx.user === null) {
       return undefined;
@@ -154,7 +151,7 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
     }
     const isolated = await ctx.store.isIsolated(actorHash);
     // Only a real true isolates: a store answering anything else fails open, as when it is down.
-    return isolated.ok && (isolated.value as unknown) === true ? errorOutcome("forbidden", false) : undefined;
+    return isolated.ok && (isolated.value as unknown) === true ? errorOutcome("forbidden") : undefined;
   }
 
   // Before validation, so invalid attempts count against the limit too.
@@ -180,18 +177,21 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
     const { request } = ctx;
     let checked: InputCheck;
     try {
-      ctx.bodyRead = true;
       const body = await request.readBody();
+      if (body.kind === "aborted") {
+        // Nobody is left to answer, and a dropped connection is not a signal against the caller.
+        return { ok: false, outcome: errorOutcome("invalid_input") };
+      }
       checked = await validateInput(request.route.schemas, { params: request.params, query: request.query, body });
     } catch (error) {
       logInternalError(ctx, "input", error);
-      return { ok: false, outcome: errorOutcome("internal", true) };
+      return { ok: false, outcome: errorOutcome("internal") };
     }
     if (checked.ok) {
       return checked;
     }
     await report(ctx, "input.invalid", "log", checked);
-    return { ok: false, outcome: errorOutcome("invalid_input", true) };
+    return { ok: false, outcome: errorOutcome("invalid_input") };
   }
 
   // Only exactly true lets the request through (F04); a throw is a 500 and never reaches the handler (N03).
@@ -204,13 +204,13 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
       allowed = await caller.who({ user: caller.user, input });
     } catch (error) {
       logInternalError(ctx, "who", error);
-      return errorOutcome("internal", true);
+      return errorOutcome("internal");
     }
     if (allowed === true) {
       return undefined;
     }
     await report(ctx, "access.denied", "log");
-    return errorOutcome("not_found", true);
+    return errorOutcome("not_found");
   }
 
   async function runHandler(ctx: RequestContext<R, U>, user: U | null, input: RouteInput): Promise<Outcome> {
@@ -218,7 +218,7 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
       return toOutcome(await ctx.request.route.handler({ user, input }));
     } catch (error) {
       logInternalError(ctx, "handler", error);
-      return errorOutcome("internal", true);
+      return errorOutcome("internal");
     }
   }
 
@@ -255,37 +255,14 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
   }
 
   // The adapter gets a response whatever failed; the event is best effort, since the clock or the
-  // request itself may be what threw.
-  function failSafe(request: PipelineRequest<R, U>, error: unknown, bodyRead: boolean): Outcome {
+  // request itself may be what threw. A failure of log is already handled by emit.
+  function failSafe(request: PipelineRequest<R, U>, error: unknown): Outcome {
     try {
       emit({ type: "internal.error", at: timestamp(), route: request.route.routeId, stage: "pipeline", error });
     } catch {
-      warnLogFailure();
+      warnLostError();
     }
-    return errorOutcome("internal", bodyRead);
-  }
-
-  // A log callback that throws or rejects must not turn a handled request into a crash. Any thenable
-  // is caught, including a promise from another realm, which instanceof Promise would miss.
-  function emit(event: LogEvent): void {
-    try {
-      const returned: unknown = log(event);
-      if (isThenable(returned)) {
-        Promise.resolve(returned).catch(warnLogFailure);
-      }
-    } catch {
-      warnLogFailure();
-    }
-  }
-
-  function warnLogFailure(): void {
-    const at = performance.now();
-    if (at - lastLogWarningAt < LOG_WARNING_INTERVAL_MS) {
-      return;
-    }
-    lastLogWarningAt = at;
-    // The error may quote the event, so only the fact is reported.
-    process.emitWarning("egide: log threw", { code: "EGIDE_LOG_FAILED" });
+    return errorOutcome("internal");
   }
 
   // A broken injected clock must not make run() reject: the timestamp falls back to the system clock.
@@ -328,7 +305,7 @@ function toOutcome(result: unknown): Outcome {
     return jsonOutcome(200, result);
   }
   if (branded.kind === "notFound") {
-    return errorOutcome("not_found", true);
+    return errorOutcome("not_found");
   }
   return branded.body === undefined
     ? emptyOutcome(branded.status, branded.headers)
@@ -369,13 +346,6 @@ function readScore(value: unknown): number {
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
-}
-
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    ((typeof value === "object" && value !== null) || typeof value === "function") &&
-    typeof (value as { then?: unknown }).then === "function"
-  );
 }
 
 function parseConfig<R, U extends Actor>(config: PipelineConfig<R, U>): Required<PipelineConfig<R, U>> {

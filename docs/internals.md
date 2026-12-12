@@ -122,4 +122,19 @@ Taken from the facts above, so the scan never depends on `rawPath`, `listRoutes(
 | HEAD on a GET route | The GET handler runs; same status and `Content-Length`, no body |
 | HEAD on an unknown path | Catch-all 404 headers, no body |
 
-Since `egide.guard()` returns a router mounted under a prefix, a catch-all on the app does not stop OPTIONS from revealing which paths exist. 0.1 must answer OPTIONS inside the guard router itself (for example with a terminal handler that sends the canonical 404), or document the leak.
+A catch-all on the app therefore does not stop OPTIONS from revealing which paths exist under a guard prefix. Each guard router starts with a middleware that answers OPTIONS with the canonical 404. Every other unmatched request leaves the router, so guards with overlapping prefixes work, and reaches the catch-all that `install()` adds.
+
+### Malformed parameters
+
+The router decodes parameters while it matches. `GET /accounts/%E0` raises a `URIError` with `status` 400, but only when the path has the shape of an existing route. The error handler answers it with the canonical 404.
+
+## Request bodies
+
+Checked on 2026-12-12 with Node 26.14.0, express 5.3.0 (body-parser 2.4.0) and express 5.0.0. `packages/express/test/body.test.ts` covers each point.
+
+- `express.json()` reads the rest of an oversized body before it reports the error, so an endless chunked upload would never get an answer. The adapter counts the bytes itself and answers as soon as `bodyLimit` is passed.
+- `express.json()` never calls back when the client leaves in the middle of a compressed body. The adapter listens for `close` on the request.
+- `express.json()` turns an empty body into `{}`. Its `verify` hook sees the decoded bytes, which tells the two apart.
+- After a response on a kept-alive connection, Node reads and drops the rest of the body, whatever its size. With `Connection: close` it destroys the socket once the response is flushed, so the adapter sends that header whenever a body is left unread. The exception is the 404, whose headers must not depend on the route: an upload to an unknown path is read until the client stops or `server.requestTimeout` expires, as in any Express app.
+- Node answers `Expect: 100-continue` with 100 Continue before the app runs, unless the server has a `checkContinue` listener. A client that waits for it is told to send its body even when the answer is then a 401.
+- Node adds `Content-Length: 0` to an empty GET response but not to its HEAD counterpart, so the adapter sets it.

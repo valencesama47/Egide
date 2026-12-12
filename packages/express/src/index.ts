@@ -1,2 +1,2 @@
-// Public API lands in 0.1. The empty module keeps the build and publish pipeline exercised.
-export {};
+export type { Egide, EgideOptions, Guard, GuardOptions } from "./egide.js";
+export { createEgide } from "./egide.js";
