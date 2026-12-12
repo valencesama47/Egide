@@ -2,13 +2,19 @@ import { expectTypeOf, test } from "vitest";
 import { z } from "zod";
 import type * as adapter from "../src/adapter.js";
 import type {
+  CompiledRoute,
   CoreOptions,
+  InputSlot,
   LogWriter,
   ProxyTrust,
   RateLimit,
   RequestStore,
   ResolvedCoreOptions,
   ResolvedRateLimit,
+  RouteDefinition,
+  RouteInput,
+  RouteMethod,
+  RouteSchemas,
   StoreGuard,
   StoreGuardOptions,
   StoreResult,
@@ -19,24 +25,34 @@ import type * as core from "../src/index.js";
 import type {
   Actor,
   Duration,
+  GuardMethod,
+  Handler,
+  HandlerContext,
   Incident,
+  InferInput,
   InputIssue,
   InputIssueDetails,
+  InputSchema,
   LogEvent,
   MemoryStoreOptions,
   Mode,
   ReplyHeaders,
   ReplyInit,
+  RouteRules,
   Signal,
   Store,
+  Who,
+  WhoCheck,
 } from "../src/index.js";
 import { MemoryStore, notFound, reply, secret, type NotFound, type Reply, type Secret } from "../src/index.js";
 
 test("runtime exports", () => {
   expectTypeOf<keyof typeof core>().toEqualTypeOf<"MemoryStore" | "notFound" | "reply" | "secret">();
   expectTypeOf<keyof typeof adapter>().toEqualTypeOf<
+    | "assertStrictSchema"
     | "createJsonLogger"
     | "createStoreGuard"
+    | "defineRoute"
     | "hashActor"
     | "hashIp"
     | "ipRateKey"
@@ -59,9 +75,14 @@ test("type exports", () => {
     [
       Actor,
       Duration,
+      GuardMethod<Actor>,
+      Handler<unknown>,
+      HandlerContext<Actor, unknown, "public">,
       Incident,
+      InferInput<undefined, undefined, undefined>,
       InputIssue,
       InputIssueDetails,
+      InputSchema,
       LogEvent,
       MemoryStoreOptions,
       Mode,
@@ -69,20 +90,29 @@ test("type exports", () => {
       Reply,
       ReplyHeaders,
       ReplyInit<unknown>,
+      RouteRules<Actor, undefined, undefined, undefined, "public">,
       Secret<string>,
       Signal,
       Store,
+      Who<Actor, unknown>,
+      WhoCheck<Actor, unknown>,
     ]
   >().not.toBeAny();
   expectTypeOf<
     [
+      CompiledRoute,
       CoreOptions,
+      InputSlot,
       LogWriter,
       ProxyTrust,
       RateLimit,
       RequestStore,
       ResolvedCoreOptions,
       ResolvedRateLimit,
+      RouteDefinition,
+      RouteInput,
+      RouteMethod,
+      RouteSchemas,
       StoreGuard,
       StoreGuardOptions,
       StoreResult<number>,

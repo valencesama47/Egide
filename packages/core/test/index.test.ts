@@ -12,8 +12,10 @@ describe("@egide-js/core exports", () => {
 describe("@egide-js/core/adapter exports", () => {
   it("exports the helpers adapters need", () => {
     expect(Object.keys(adapter).toSorted()).toEqual([
+      "assertStrictSchema",
       "createJsonLogger",
       "createStoreGuard",
+      "defineRoute",
       "hashActor",
       "hashIp",
       "ipRateKey",
