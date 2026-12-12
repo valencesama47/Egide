@@ -2,10 +2,16 @@ import { expectTypeOf, test } from "vitest";
 import { z } from "zod";
 import type * as adapter from "../src/adapter.js";
 import type {
+  BodyResult,
   CompiledRoute,
   CoreOptions,
   InputSlot,
   LogWriter,
+  Outcome,
+  OutcomeHeaders,
+  Pipeline,
+  PipelineConfig,
+  PipelineRequest,
   ProxyTrust,
   RateLimit,
   RequestStore,
@@ -51,11 +57,13 @@ test("runtime exports", () => {
   expectTypeOf<keyof typeof adapter>().toEqualTypeOf<
     | "assertStrictSchema"
     | "createJsonLogger"
+    | "createPipeline"
     | "createStoreGuard"
     | "defineRoute"
     | "hashActor"
     | "hashIp"
     | "ipRateKey"
+    | "notFoundOutcome"
     | "parseDuration"
     | "parseTrustProxy"
     | "readReply"
@@ -100,10 +108,16 @@ test("type exports", () => {
   >().not.toBeAny();
   expectTypeOf<
     [
+      BodyResult,
       CompiledRoute,
       CoreOptions,
       InputSlot,
       LogWriter,
+      Outcome,
+      OutcomeHeaders,
+      Pipeline<unknown>,
+      PipelineConfig<unknown>,
+      PipelineRequest<unknown>,
       ProxyTrust,
       RateLimit,
       RequestStore,

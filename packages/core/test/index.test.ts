@@ -14,11 +14,13 @@ describe("@egide-js/core/adapter exports", () => {
     expect(Object.keys(adapter).toSorted()).toEqual([
       "assertStrictSchema",
       "createJsonLogger",
+      "createPipeline",
       "createStoreGuard",
       "defineRoute",
       "hashActor",
       "hashIp",
       "ipRateKey",
+      "notFoundOutcome",
       "parseDuration",
       "parseTrustProxy",
       "readReply",
