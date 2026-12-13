@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Egide is pre-release. Only the latest published version receives security fixes.
+Only the latest published version receives security fixes.
 
 ## Reporting a vulnerability
 

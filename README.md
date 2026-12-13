@@ -2,7 +2,7 @@
 
 Egide enforces access rules on Node.js APIs and reacts in steps to abnormal behavior.
 
-> Status: pre-release. Nothing usable is published yet. Version 0.1 (Express adapter) is in progress, and the API may still change.
+> Status: 0.1, the first usable version, with an Express adapter. Until 1.0, a minor version may change the API: read the changelog of each package before you upgrade.
 
 ## What it does
 
