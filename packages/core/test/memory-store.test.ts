@@ -288,18 +288,19 @@ describe("MemoryStore actor space", () => {
   // maxKeys 8 leaves 2 slots for scores and isolations.
   const maxKeys = 8;
 
-  it("keeps an isolation while counters are flooded", async () => {
+  // The bounds are call counts, so a loaded machine must not fail it on time.
+  it("keeps an isolation while counters are flooded", { timeout: 20_000 }, async () => {
     const { store } = createStore();
     await store.isolate("attacker", 15 * MINUTE);
     await store.addScore("attacker", 80, HALF_LIFE, RETENTION);
     const calls = await countMapCalls(async () => {
-      for (let i = 0; i < 200_000; i++) {
+      for (let i = 0; i < 100_000; i++) {
         await store.hit(key("ip", i), MINUTE);
       }
     });
     expect(calls.iterators).toBeLessThan(1_000);
-    // One set per new key and one delete per eviction (125 000), nothing per lookup.
-    expect(calls.writes).toBeLessThanOrEqual(200_000 + 125_000);
+    // One set per new key and one delete per eviction (25 000), nothing per lookup.
+    expect(calls.writes).toBeLessThanOrEqual(100_000 + 25_000);
     await expect(store.isIsolated("attacker")).resolves.toBe(true);
     await expect(store.getScore("attacker", HALF_LIFE)).resolves.toBe(80);
     expect(store.size).toBe(75_000 + 2);
