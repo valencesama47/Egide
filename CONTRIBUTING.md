@@ -33,7 +33,7 @@ The repository uses TypeScript 7 for builds and the TypeScript 6 API for typed l
 `scripts/check-package.mjs` enforces them in CI:
 
 - no install-time script (`preinstall`, `install`, `postinstall`, `prepare`);
-- peer dependencies use major ranges only (`^5`, `^7 || ^8`), and `workspace:^` between Egide packages;
+- peer dependencies use major ranges only (`^5`, `^7 || ^8`), and `workspace:^` between Egide packages. `zod` is the exception, at exactly `^4.5`: with older versions, a small nested body can block the process;
 - `files` is exactly `["dist"]`, and `README.md` and `LICENSE` sit in the package directory;
 - `@egide-js/core` has no runtime dependency (`dependencies`, `optionalDependencies` or bundled);
 - ES modules only: `type` is `module`, `exports` uses subpath keys, every entry lists its `types` condition first, and no `require` or `module-sync` condition nor `.cjs` file is allowed;

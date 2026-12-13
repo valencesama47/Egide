@@ -30,7 +30,7 @@ function manifest(overrides: Overrides = {}): Manifest {
     repository: { type: "git", url: REPOSITORY_URL, directory: DIRECTORY },
     homepage: `${WEB_URL}/tree/main/${DIRECTORY}#readme`,
     bugs: { url: `${WEB_URL}/issues` },
-    peerDependencies: { "@egide-js/core": "workspace:^", express: "^5", zod: "^4" },
+    peerDependencies: { "@egide-js/core": "workspace:^", express: "^5", zod: "^4.5" },
     ...overrides,
   };
   return Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== undefined)) as Manifest;
@@ -41,7 +41,7 @@ function check(overrides: Overrides = {}, files: string[] = PACKAGE_FILES): stri
 }
 
 function checkCore(overrides: Overrides): string[] {
-  return check({ name: "@egide-js/core", peerDependencies: { zod: "^4" }, ...overrides });
+  return check({ name: "@egide-js/core", peerDependencies: { zod: "^4.5" }, ...overrides });
 }
 
 describe("checkPackage", () => {
@@ -68,6 +68,10 @@ describe("checkPackage", () => {
       expect(check({ peerDependencies: { express: range } })).toEqual([
         `peer dependency "express" must use a major range like ^N, got "${range}"`,
       ]);
+    });
+
+    it.each(["^4", "^4.0.0", "^4.6"])("requires ^4.5 for zod, rejects %s", (range) => {
+      expect(check({ peerDependencies: { zod: range } })).toEqual([`peer dependency "zod" must use ^4.5, got "${range}"`]);
     });
 
     it.each(["^0", "workspace:*", "^0.0.0"])("requires workspace:^ for internal peers, rejects %s", (range) => {

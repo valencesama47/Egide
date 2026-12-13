@@ -53,6 +53,8 @@ A number that is too high has the same effect. One that is too low puts all clie
 
 - Objects must be `z.strictObject()`, at every level. `z.object()` silently drops unknown fields, so it is refused at startup.
 - Types that accept anything are refused too, such as `z.any()`, `z.unknown()`, `z.record()`, `z.custom()` and `.catch()`. The startup error names the field and the fix.
+- Checks and transforms are synchronous. An async `.refine()` or `.transform()` is refused at startup, or gives a 500 when Egide only sees the promise at run time. Do the check in `who` or in the handler: both may be async.
+- Schemas from `zod/mini` work too, but not in a recursive schema. Read [Known limits](limits.md#what-stays-your-job) before you write a recursive schema.
 - Path and query values are strings. Use `z.coerce.number()` for numbers and `z.stringbool()` for booleans (`z.coerce.boolean()` reads `"false"` as `true`).
 
 `secret()` wraps a value so that it prints as `[secret]` in logs and JSON:

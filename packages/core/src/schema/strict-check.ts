@@ -75,7 +75,8 @@ const MAX_DEPTH = 64;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 
 /**
- * Throws when a schema could let an undeclared field reach the handler. Runs once per route at
+ * Throws when a schema could let an undeclared field reach the handler, holds an async callback, or is
+ * recursive and built with zod/mini, which takes exponential time on nested input. Runs once per route at
  * declaration time. Unknown def types are refused, so a new Zod type cannot slip through until it is
  * reviewed here. `params` and `query` must also be an object at the top level, since Egide checks
  * their keys itself. `routeId` only prefixes the error message.
@@ -86,7 +87,13 @@ export function assertStrictSchema(schema: unknown, slot: InputSlot, routeId?: s
     if (slot !== "body") {
       topLevelObject(schema, slot);
     }
-    walk(schema, slot, { visited: new Set(), slot }, 0);
+    const state: WalkState = { visited: new Set(), ancestors: new Set(), recursive: false, slot };
+    walk(schema, slot, state, 0);
+    if (state.recursive && state.unmemoized !== undefined) {
+      throw new SchemaError(
+        `${state.unmemoized} uses zod/mini in a recursive schema, which a small nested input can block: use zod instead`,
+      );
+    }
   } catch (error) {
     if (error instanceof SchemaError) {
       throw new Error(prefix + error.message, { cause: error });
@@ -105,18 +112,25 @@ class SchemaError extends Error {}
 
 interface WalkState {
   visited: Set<unknown>;
+  /** Composite nodes from the root to the current one; meeting one of them again is a cycle. */
+  ancestors: Set<unknown>;
+  recursive: boolean;
+  /** Location of the first composite node that was not built by classic zod. */
+  unmemoized?: string;
   slot: InputSlot;
 }
 
 function walk(node: unknown, location: string, state: WalkState, depth: number): void {
   const def = readDef(node, location);
   if (state.visited.has(node)) {
+    state.recursive ||= state.ancestors.has(node);
     return;
   }
   if (depth > MAX_DEPTH) {
     throw new SchemaError(`${state.slot} is too deep or recursive without a shared z.lazy`);
   }
   state.visited.add(node);
+  refuseAsyncChecks(def, location);
   if (LEAF_TYPES.has(def.type)) {
     return;
   }
@@ -124,7 +138,12 @@ function walk(node: unknown, location: string, state: WalkState, depth: number):
   if (refusal !== undefined) {
     throw new SchemaError(`${location} ${refusal}`);
   }
+  if (!isClassic(node)) {
+    state.unmemoized ??= location;
+  }
+  state.ancestors.add(node);
   walkComposite(node, def as WalkedDef, location, state, depth + 1);
+  state.ancestors.delete(node);
 }
 
 function walkComposite(node: unknown, def: WalkedDef, location: string, state: WalkState, depth: number): void {
@@ -192,11 +211,28 @@ function walkPipe(def: $ZodPipeDef, location: string, state: WalkState, depth: n
   if (inIsTransform && outIsTransform) {
     throw new SchemaError(`${location} pipes a transform into a transform, which accepts any input`);
   }
+  for (const side of [def.in, def.out]) {
+    refuseAsync((side._zod.def as { transform?: unknown }).transform, `${location} uses an async transform`);
+  }
   if (!inIsTransform) {
     walk(def.in, location, state, depth);
   }
   if (!outIsTransform) {
     walk(def.out, location, state, depth);
+  }
+}
+
+// Best effort, to fail at startup: a plain function that returns a promise, or an async superRefine,
+// is only seen when it runs, and the request then gets a 500.
+function refuseAsyncChecks(def: $ZodTypeDef, location: string): void {
+  for (const check of def.checks ?? []) {
+    refuseAsync((check._zod.def as { fn?: unknown }).fn, `${location} uses an async refine`);
+  }
+}
+
+function refuseAsync(callback: unknown, problem: string): void {
+  if (Object.prototype.toString.call(callback) === "[object AsyncFunction]") {
+    throw new SchemaError(`${problem}, which Egide does not support: do the check in who or in the handler`);
   }
 }
 
@@ -218,6 +254,12 @@ function readDef(node: unknown, location: string): $ZodTypeDef {
     throw new SchemaError(`${location} is not a Zod 4 schema`);
   }
   return def as $ZodTypeDef;
+}
+
+// Only classic zod turns on the cache that keeps the parsing of recursive schemas linear.
+function isClassic(node: unknown): boolean {
+  const traits: unknown = (node as { _zod: { traits?: unknown } })._zod.traits;
+  return traits instanceof Set && traits.has("ZodType");
 }
 
 function childLocation(location: string, key: string): string {

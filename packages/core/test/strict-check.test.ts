@@ -81,20 +81,19 @@ describe("assertStrictSchema", () => {
       }).not.toThrow();
     });
 
-    // Added after zod 4.0, the oldest version the peer range allows; the nightly job tests against it.
-    it.runIf(typeof z.xor === "function")("xor", () => {
+    it("xor", () => {
       expect(() => {
         assertStrictSchema(z.xor([z.string(), z.number()]), "body");
       }).not.toThrow();
     });
 
-    it.runIf(typeof z.codec === "function")("codec", () => {
+    it("codec", () => {
       expect(() => {
         assertStrictSchema(z.codec(z.string(), z.number(), { decode: Number, encode: String }), "body");
       }).not.toThrow();
     });
 
-    it.runIf(typeof z.string().exactOptional === "function")("exact optional", () => {
+    it("exact optional", () => {
       expect(() => {
         assertStrictSchema(strict({ a: z.string().exactOptional() }), "body");
       }).not.toThrow();
@@ -102,8 +101,10 @@ describe("assertStrictSchema", () => {
 
     it("accepts a schema reused in several places", () => {
       const address = strict({ street: z.string() });
+      const miniAddress = zm.strictObject({ street: zm.string() });
       expect(() => {
         assertStrictSchema(strict({ home: address, work: address }), "body");
+        assertStrictSchema(zm.strictObject({ home: miniAddress, work: miniAddress }), "body");
       }).not.toThrow();
     });
   });
@@ -153,10 +154,36 @@ describe("assertStrictSchema", () => {
     });
 
     it("z.function", () => {
-      // In zod 4.0, z.function() returns a function factory, not a schema; both are refused.
       expect(() => {
         assertStrictSchema(z.function(), "body");
-      }).toThrow(/^egide: body is (z\.function, which JSON input never produces|not a Zod 4 schema)$/);
+      }).toThrow("egide: body is z.function, which JSON input never produces");
+    });
+
+    it("a recursive zod/mini schema", () => {
+      const list = zm.strictObject({
+        items: zm.array(zm.string()),
+        get next() {
+          return zm.optional(list);
+        },
+      });
+      const tree: z.core.$ZodType = zm.lazy(() => zm.union([zm.strictObject({ left: tree, right: tree }), zm.string()]));
+      const mixed: z.core.$ZodType = z.lazy(() => zm.union([z.strictObject({ child: mixed }), z.string()]));
+
+      for (const schema of [list, tree, mixed]) {
+        expect(() => {
+          assertStrictSchema(schema, "body");
+        }).toThrow("egide: body uses zod/mini in a recursive schema, which a small nested input can block: use zod instead");
+      }
+    });
+
+    it.each([
+      ["an async refine", z.string().refine(async () => Promise.resolve(true)), "body.a uses an async refine"],
+      ["an async transform", z.string().transform(async (value) => Promise.resolve(value)), "body.a uses an async transform"],
+      ["an async preprocess", z.preprocess(async (value) => Promise.resolve(value), z.string()), "body.a uses an async transform"],
+    ])("%s", (_name, schema, message) => {
+      expect(() => {
+        assertStrictSchema(strict({ a: schema }), "body");
+      }).toThrow(`egide: ${message}, which Egide does not support: do the check in who or in the handler`);
     });
 
     it("names the location of a nested problem", () => {

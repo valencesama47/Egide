@@ -36,6 +36,9 @@ import { fileURLToPath } from "node:url";
 
 const INSTALL_SCRIPTS = ["preinstall", "install", "postinstall", "prepare"];
 const MAJOR_RANGE = /^\^\d+(?: \|\| \^\d+)*$/;
+// Exceptions to the major range. Before 4.5, zod takes exponential time on nested unions, so a
+// small request body can block the process.
+const REQUIRED_RANGES = new Map([["zod", "^4.5"]]);
 const INTERNAL_SCOPE = "@egide-js/";
 // pnpm rewrites workspace:^ to ^<current version> when packing, and changesets bumps
 // all @egide-js packages together, so internal peers stay in sync.
@@ -139,7 +142,7 @@ function checkInstallScripts(manifest) {
 function checkPeerRanges(manifest) {
   return Object.entries(manifest.peerDependencies ?? {})
     .filter(([name, range]) => !isAllowedPeerRange(name, range))
-    .map(([name, range]) => `peer dependency "${name}" must use a major range like ^N, got "${range}"`);
+    .map(([name, range]) => `peer dependency "${name}" must use ${REQUIRED_RANGES.get(name) ?? "a major range like ^N"}, got "${range}"`);
 }
 
 /**
@@ -150,7 +153,8 @@ function isAllowedPeerRange(name, range) {
   if (name.startsWith(INTERNAL_SCOPE)) {
     return range === INTERNAL_RANGE;
   }
-  return MAJOR_RANGE.test(range);
+  const required = REQUIRED_RANGES.get(name);
+  return required === undefined ? MAJOR_RANGE.test(range) : range === required;
 }
 
 /** @param {Manifest} manifest */

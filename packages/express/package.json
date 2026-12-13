@@ -37,7 +37,7 @@
     "@egide-js/core": "workspace:^",
     "@types/express": "^5",
     "express": "^5",
-    "zod": "^4"
+    "zod": "^4.5"
   },
   "peerDependenciesMeta": {
     "@types/express": {
