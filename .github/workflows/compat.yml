@@ -1,4 +1,4 @@
-# Early warning for upstream releases: the F09 startup scan reads private
+# Early warning for upstream releases: the startup scan reads private
 # Express router structures (see docs/internals.md), so a new express or
 # router release can break it without any change on our side. The older
 # combinations keep the router < 2.3 branches of the canary test running.

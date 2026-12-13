@@ -8,7 +8,7 @@ import { emptyOutcome, errorOutcome, jsonOutcome, rateLimitedOutcome, type Outco
 import { readReply } from "./reply.js";
 import type { CompiledRoute, RouteInput } from "./route.js";
 import type { RequestStore, StoreGuard, StoreResult } from "./store/store-guard.js";
-import type { Actor } from "./types.js";
+import type { Actor, Incident } from "./types.js";
 import { createWarning } from "./warning.js";
 
 /** One request as the adapter sees it, before any check. `R` is the framework's own request type. */
@@ -125,7 +125,7 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
 
   // Before identify, which may hit the database, so floods of bad tokens are slowed down too.
   async function limitIp(ctx: RequestContext<R, U>): Promise<Outcome | undefined> {
-    return ipLimit === undefined ? undefined : applyLimit(ctx, `ip:${ipHashOf(ctx)}`, ipLimit);
+    return ipLimit === undefined ? undefined : applyLimit(ctx, "ip", `ip:${ipHashOf(ctx)}`, ipLimit);
   }
 
   // In 0.1 nothing calls isolate(), but an isolation written by a later version sharing the
@@ -157,15 +157,20 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
   // Before validation, so invalid attempts count against the limit too.
   async function limitRoute(ctx: RequestContext<R, U>): Promise<Outcome | undefined> {
     const { routeId, limit } = ctx.request.route;
-    return limit === undefined ? undefined : applyLimit(ctx, `rl:${routeId}:${scoreActor(ctx)}`, limit);
+    return limit === undefined ? undefined : applyLimit(ctx, "route", `rl:${routeId}:${scoreActor(ctx)}`, limit);
   }
 
-  async function applyLimit(ctx: RequestContext<R, U>, key: string, limit: ResolvedRateLimit): Promise<Outcome | undefined> {
+  async function applyLimit(
+    ctx: RequestContext<R, U>,
+    name: "ip" | "route",
+    key: string,
+    limit: ResolvedRateLimit,
+  ): Promise<Outcome | undefined> {
     const hit = readHit(await ctx.store.hit(key, limit.windowMs));
     if (hit === undefined || hit.count <= limit.max) {
       return undefined;
     }
-    await report(ctx, "limit.exceeded", "block");
+    await report(ctx, "limit.exceeded", "block", { limit: name });
     return mode === "enforce" ? rateLimitedOutcome(hit.resetMs) : undefined;
   }
 
@@ -190,11 +195,12 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
     if (checked.ok) {
       return checked;
     }
-    await report(ctx, "input.invalid", "log", checked);
+    const { issues, issueCount, unknownKeys } = checked;
+    await report(ctx, "input.invalid", "log", { issues, issueCount, unknownKeys });
     return { ok: false, outcome: errorOutcome("invalid_input") };
   }
 
-  // Only exactly true lets the request through (F04); a throw is a 500 and never reaches the handler (N03).
+  // Only exactly true lets the request through; a throw is a 500 and never reaches the handler.
   async function checkWho(ctx: RequestContext<R, U>, caller: Caller<U>, input: RouteInput): Promise<Outcome | undefined> {
     if (caller.isPublic) {
       return undefined;
@@ -226,7 +232,7 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
     ctx: RequestContext<R, U>,
     signal: ScoredSignal,
     action: "log" | "block",
-    details?: InputFailure,
+    details?: Pick<Incident, "limit"> | InputFailure,
   ): Promise<void> {
     const actorHash = scoreActor(ctx);
     const scored = await ctx.store.addScore(actorHash, POINTS[signal], HALF_LIFE_MS, scoreTtlMs);
@@ -240,9 +246,7 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
       score: scored.ok ? readScore(scored.value) : 0,
       action,
       mode,
-      ...(details === undefined
-        ? {}
-        : { issues: details.issues, issueCount: details.issueCount, unknownKeys: details.unknownKeys }),
+      ...details,
     });
   }
 

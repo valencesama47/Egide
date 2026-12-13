@@ -35,6 +35,11 @@ describe("createJsonLogger", () => {
     vi.restoreAllMocks();
   });
 
+  it("writes which limit was passed", () => {
+    const event = { type: "incident", ...incident, signal: "limit.exceeded", limit: "ip" } as const;
+    expect(logOnce(event)).toEqual(event);
+  });
+
   it("writes an incident with its allowlisted fields", () => {
     expect(logOnce({ type: "incident", ...incident })).toEqual({ type: "incident", ...incident });
   });

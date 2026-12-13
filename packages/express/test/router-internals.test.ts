@@ -1,4 +1,4 @@
-// Canary for the Express 5 / router 2 internals the F09 startup scan relies on.
+// Canary for the Express 5 / router 2 internals the startup scan relies on.
 // router keeps these structures private, so a minor release can change them:
 // when this file fails, update docs/internals.md and the scan together.
 import { request, type IncomingHttpHeaders, type Server } from "node:http";

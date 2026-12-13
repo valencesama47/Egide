@@ -49,7 +49,7 @@ attw analyzes the packed tarball with its bundled TypeScript 5.6.1-rc, independe
 
 ## Express 5 router internals
 
-The F09 startup scan walks the Express router stack. These structures are private to the `router` package, so `packages/express/test/router-internals.test.ts` pins every assumption below and the nightly `compat` workflow runs it against the latest express, router and zod.
+The startup scan walks the Express router stack. These structures are private to the `router` package, so `packages/express/test/router-internals.test.ts` pins every assumption below and the nightly `compat` workflow runs it against the latest express, router and zod.
 
 Checked on 2026-12-11 against:
 

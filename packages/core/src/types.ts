@@ -16,6 +16,8 @@ export interface Incident {
   route: string;
   actorHash: string;
   signal: Signal;
+  /** Which limit was passed, `ipLimit` or the one of the route. Only set on limit.exceeded. */
+  limit?: "ip" | "route";
   score: number;
   action: "log" | "slow" | "reauth" | "isolate" | "block";
   mode: Mode;

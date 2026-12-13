@@ -29,6 +29,8 @@ describe("createEgide", () => {
   it("checks the options", () => {
     expect(() => createEgide(undefined as unknown as EgideOptions<User>)).toThrow("egide: options must be an object");
     expect(() => createEgide({ ...options, hashKey: "short" })).toThrow("egide: hashKey must be");
+    const misspelled = { ...options, ipLimits: { max: 300, per: "1m" } };
+    expect(() => createEgide(misspelled)).toThrow('egide: unknown option "ipLimits"');
   });
 
   it("requires identify", () => {

@@ -75,7 +75,7 @@ const MAX_DEPTH = 64;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 
 /**
- * Throws when a schema could let an undeclared field reach the handler (F03). Runs once per route at
+ * Throws when a schema could let an undeclared field reach the handler. Runs once per route at
  * declaration time. Unknown def types are refused, so a new Zod type cannot slip through until it is
  * reviewed here. `params` and `query` must also be an object at the top level, since Egide checks
  * their keys itself. `routeId` only prefixes the error message.

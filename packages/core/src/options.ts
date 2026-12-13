@@ -43,6 +43,19 @@ export interface ResolvedCoreOptions {
   log: LogWriter;
 }
 
+// A record rather than a list, so that an option added to CoreOptions cannot be forgotten here.
+const CORE_OPTIONS: Readonly<Record<keyof CoreOptions, true>> = {
+  mode: true,
+  store: true,
+  hashKey: true,
+  trustProxy: true,
+  storeTimeoutMs: true,
+  retentionDays: true,
+  ipLimit: true,
+  bodyLimit: true,
+  log: true,
+};
+
 const MIN_HASH_KEY_BYTES = 32;
 
 const DEFAULTS = { storeTimeoutMs: 50, retentionDays: 30, bodyLimit: 102_400 } as const;
@@ -55,12 +68,19 @@ const MAX_BODY_LIMIT = 104_857_600;
 
 /**
  * Validates the framework-independent options and fills in defaults. Throws at startup on the first
- * invalid option. Runtime checks matter here because JavaScript callers get no type errors.
+ * invalid option. Runtime checks matter here because JavaScript callers get no type errors. Unknown
+ * options are refused, so a typo such as `ipLimits` cannot silently drop a limit: an adapter passes
+ * the names of its own options in `adapterOptions` and validates them itself.
  */
-export function resolveCoreOptions(options: CoreOptions): ResolvedCoreOptions {
+export function resolveCoreOptions(options: CoreOptions, adapterOptions: readonly string[] = []): ResolvedCoreOptions {
   const input: unknown = options;
   if (!isRecord(input)) {
     throw new Error("egide: options must be an object");
+  }
+  const known = [...Object.keys(CORE_OPTIONS), ...adapterOptions];
+  const unknownKey = Object.keys(input).find((key) => !known.includes(key));
+  if (unknownKey !== undefined) {
+    throw new Error(`egide: unknown option "${unknownKey}", expected one of ${known.join(", ")}`);
   }
   return {
     mode: parseMode(input.mode),
@@ -89,6 +109,10 @@ export function resolveCoreOptions(options: CoreOptions): ResolvedCoreOptions {
 export function resolveRateLimit(value: unknown, name: string): ResolvedRateLimit {
   if (!isRecord(value)) {
     throw new Error(`egide: ${name} must be an object with max and per`);
+  }
+  const unknownKey = Object.keys(value).find((key) => key !== "max" && key !== "per");
+  if (unknownKey !== undefined) {
+    throw new Error(`egide: ${name} has an unknown key "${unknownKey}", expected max and per`);
   }
   return {
     max: parsePositiveInteger(value.max, `${name}.max`),

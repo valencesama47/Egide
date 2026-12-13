@@ -2,7 +2,7 @@
 
 ## `createEgide(options)`
 
-An invalid value throws at startup.
+An invalid value or an unknown option throws at startup.
 
 | Option | Required | Default | Meaning |
 | --- | --- | --- | --- |
@@ -104,7 +104,7 @@ An error thrown by `identify`, `who`, the handler or a schema (in a `.refine()`,
 | `egide.unguarded_route` | A route or a body parser was added between `install()` and the first request. Every request gets a 500 |
 | `egide.body_already_parsed` | Another parser read the body of a guarded route, which gets a 500 |
 
-An incident carries the route pattern (`GET /notes/:id`), the hash of the user or IP address, the signal, a score, the action taken and the mode. For `input.invalid`, it also lists the path and error code of up to 10 issues, and counts the undeclared fields without naming them. It holds no body, header, token or query value.
+An incident carries the route pattern (`GET /notes/:id`), the hash of the user or IP address, the signal, a score, the action taken and the mode. For `limit.exceeded`, `limit` says which limit was passed: `"ip"` for `ipLimit`, `"route"` for the limit of the route. For `input.invalid`, the incident also lists the path and error code of up to 10 issues, and counts the undeclared fields without naming them. It holds no body, header, token or query value.
 
 Incidents add points to the score of the caller: 5 for `input.invalid`, 15 for `limit.exceeded` and 25 for `access.denied`, halved every 10 minutes. In 0.1 the score is only logged; nothing acts on it yet.
 

@@ -154,7 +154,7 @@ describe("GuardMethod", () => {
   });
 
   test("refuses a route without who", () => {
-    // @ts-expect-error who is required (R04)
+    // @ts-expect-error who is required
     get("/", { input: { body } }, () => undefined);
   });
 

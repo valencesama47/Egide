@@ -75,6 +75,13 @@ describe("MemoryStore options", () => {
     );
   });
 
+  it("refuses an unknown option", () => {
+    const misspelled = { maxKey: 10 };
+    expect(() => new MemoryStore(misspelled as MemoryStoreOptions)).toThrow(
+      'egide: unknown MemoryStore option "maxKey", expected maxKeys or now',
+    );
+  });
+
   it.each([[0], [1], [-5], [1.5], [Number.NaN], [Infinity], ["1000"], [null], [10_000_001]])(
     "refuses the maxKeys %j",
     (maxKeys) => {

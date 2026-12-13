@@ -88,7 +88,7 @@ describe("repeating requests", () => {
     const demo = await startBank({ mode: "observe" });
     const responses = await sendTransfers(demo);
     expect(responses.map(({ status }) => status)).toEqual([201, 201, 201, 201, 201, 201]);
-    expect(demo.events).toMatchObject([{ signal: "limit.exceeded", mode: "observe" }]);
+    expect(demo.events).toMatchObject([{ signal: "limit.exceeded", limit: "route", mode: "observe" }]);
   });
 
   it("counts by socket address when X-Forwarded-For is forged", async () => {

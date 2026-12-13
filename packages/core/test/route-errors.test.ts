@@ -26,7 +26,7 @@ function compileFixtures(): Promise<string> {
   });
 }
 
-// R04: vitest's @ts-expect-error cannot tell which error fired, so the compiler output is read directly.
+// vitest's @ts-expect-error cannot tell which error fired, so the compiler output is read directly.
 describe("route type errors", () => {
   it("reports a missing who on the rules argument, not as an overload mismatch", async () => {
     const output = await compileFixtures();
