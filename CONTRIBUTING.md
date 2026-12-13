@@ -22,6 +22,7 @@ Build before linting or testing: typed lint and the `@egide-js/express` tests re
 | `pnpm typecheck` | Type-checks sources, tests, examples and scripts |
 | `pnpm lint` | ESLint with typed rules, no warning allowed |
 | `pnpm test` | Vitest with coverage (90% minimum on `@egide-js/core`) and type tests (`*.test-d.ts`) |
+| `pnpm bench` | Measures what Egide adds to a request and fails above 5 ms at the 95th percentile. Needs a build |
 | `pnpm check:package` | Checks the publish rules of every package (see below) |
 | `pnpm changeset` | Adds a changeset for your change |
 
@@ -45,6 +46,6 @@ The repository uses TypeScript 7 for builds and the TypeScript 6 API for typed l
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`, `security:`.
 - Every new behavior and every bug fix comes with a test.
 - Add a changeset (`pnpm changeset`) when a published package changes. Before 1.0, describe breaking changes under a "Breaking" heading and use a minor bump.
-- CI runs on Node.js 24 and 26, in this order: install, build, lint, typecheck, tests with coverage, pack, publint, arethetypeswrong, package rules, then `pnpm audit` on production and on all dependencies. A separate job lints the workflow files with [actionlint](https://github.com/rhysd/actionlint); run it locally with `docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -no-color` (same image digest as CI).
+- CI runs on Node.js 24 and 26, in this order: install, build, lint, typecheck, tests with coverage, benchmark, pack, publint, arethetypeswrong, package rules, then `pnpm audit` on production and on all dependencies. A separate job lints the workflow files with [actionlint](https://github.com/rhysd/actionlint); run it locally with `docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -no-color` (same image digest as CI).
 
 Report security issues privately, as described in [SECURITY.md](SECURITY.md).

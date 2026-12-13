@@ -60,6 +60,8 @@ egide.install(app); // after every other route and middleware
 app.listen(3000);
 ```
 
+[Getting started](https://github.com/valencesama47/Egide/tree/main/docs/getting-started.md) builds a similar API step by step. See also [every option and response](https://github.com/valencesama47/Egide/tree/main/docs/configuration.md), [observe mode](https://github.com/valencesama47/Egide/tree/main/docs/observe-mode.md) and the [known limits](https://github.com/valencesama47/Egide/tree/main/docs/limits.md).
+
 ## Routes outside Egide
 
 `install(app)` throws when the app holds a route that does not go through a guard, and lists all of them. The app is left unchanged, so `install()` can be called again once it is fixed. The `no-unguarded-route` rule of [`@egide-js/eslint-plugin`](https://github.com/valencesama47/Egide/tree/main/packages/eslint-plugin) reports most of them in the editor.

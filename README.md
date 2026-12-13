@@ -16,6 +16,8 @@ Every route is declared through `guard`, with a schema for its input and a manda
 
 Later versions add a risk score with graduated responses and traps (0.2), a per-request data budget for Prisma (0.3), a Redis store and a CLI (0.4).
 
+In a local benchmark (`pnpm bench`: small JSON bodies, `MemoryStore`, one request at a time), the 95th percentile of response times grows by about 0.05 ms compared with plain Express. Your own `identify` and `who` come on top.
+
 Egide does not authenticate users (your application does), and it is not a firewall or a DDoS protection.
 
 ## Packages
@@ -30,6 +32,10 @@ All packages are ES modules with type declarations and require Node.js 24 or lat
 
 ## Documentation
 
+- [Getting started](docs/getting-started.md), also [in French](docs/fr/guide.md)
+- [Configuration](docs/configuration.md): options, rules, responses and log events
+- [Observe mode](docs/observe-mode.md): set rate limits on real traffic before enforcing them
+- [Known limits](docs/limits.md)
 - [Bank API](examples/bank-api): an example application, with tests that attack it
 - [Internals](docs/internals.md): tooling choices and the Express router internals Egide depends on
 - [Releasing](docs/releasing.md)
