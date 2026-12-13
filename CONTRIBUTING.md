@@ -19,7 +19,7 @@ Build before linting or testing: typed lint and the `@egide-js/express` tests re
 | --- | --- |
 | `pnpm build` | Compiles every package with `tsc -b` into `packages/*/dist` |
 | `pnpm clean` | Removes build outputs and build info files |
-| `pnpm typecheck` | Type-checks sources, tests and scripts |
+| `pnpm typecheck` | Type-checks sources, tests, examples and scripts |
 | `pnpm lint` | ESLint with typed rules, no warning allowed |
 | `pnpm test` | Vitest with coverage (90% minimum on `@egide-js/core`) and type tests (`*.test-d.ts`) |
 | `pnpm check:package` | Checks the publish rules of every package (see below) |

@@ -30,6 +30,7 @@ All packages are ES modules with type declarations and require Node.js 24 or lat
 
 ## Documentation
 
+- [Bank API](examples/bank-api): an example application, with tests that attack it
 - [Internals](docs/internals.md): tooling choices and the Express router internals Egide depends on
 - [Releasing](docs/releasing.md)
 - [Contributing](CONTRIBUTING.md)

@@ -33,6 +33,13 @@ export default defineConfig({
       },
       {
         test: {
+          name: "bank-api",
+          root: "examples/bank-api",
+          include: ["test/**/*.test.ts"],
+        },
+      },
+      {
+        test: {
           name: "types",
           include: ["packages/*/test/**/*.test-d.ts"],
           typecheck: {
