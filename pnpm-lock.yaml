@@ -245,6 +245,9 @@ importers:
       '@egide-js/core':
         specifier: workspace:^
         version: link:../core
+      '@egide-js/eslint-plugin':
+        specifier: workspace:^
+        version: link:../eslint-plugin
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6

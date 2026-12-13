@@ -146,3 +146,13 @@ Checked on 2026-12-12 with Node 26.14.0, express 5.3.0 (body-parser 2.4.0) and e
 - After a response on a kept-alive connection, Node reads and drops the rest of the body, whatever its size. With `Connection: close` it destroys the socket once the response is flushed, so the adapter sends that header whenever a body is left unread. The exception is the 404, whose headers must not depend on the route: an upload to an unknown path is read until the client stops or `server.requestTimeout` expires, as in any Express app.
 - Node answers `Expect: 100-continue` with 100 Continue before the app runs, unless the server has a `checkContinue` listener. A client that waits for it is told to send its body even when the answer is then a 401.
 - Node adds `Content-Length: 0` to an empty GET response but not to its HEAD counterpart, so the adapter sets it.
+
+## ESLint rule
+
+`no-unguarded-route` approximates the verdict of the startup scan from the source of one file, and stays silent when the file does not show enough. `packages/express/test/eslint-rule.test.ts` runs the same snippets through both, and the same entries through the option schema and `createEgide()`.
+
+- `origins.ts` follows each value back to the expression that creates it, and compares these origins as `WeakSet` compares functions in `egide.unguarded()`. A handler marked after its route, or under another name, is therefore accepted. A handler whose origin is a parameter, a loop variable or a property of one is accepted too, since the mark may be made by the caller. An imported one is reported.
+- The rule needs no type information. Annotations only count when the type is imported from `express`.
+- An `IRouter` may be the app, so entries of `allow` apply to it. A `Router` is taken for a router, although TypeScript also accepts an app there.
+- The grammar of the entries is repeated in `allow.ts`, because the plugin must load without `@egide-js/express`. Change it together with `allow-unguarded.ts` and `path.ts`.
+- The HTTP methods come from `http.METHODS`, as in Express, so they depend on the Node.js version that runs ESLint.

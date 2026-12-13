@@ -46,6 +46,7 @@
   },
   "devDependencies": {
     "@egide-js/core": "workspace:^",
+    "@egide-js/eslint-plugin": "workspace:^",
     "@types/express": "^5.0.6",
     "express": "^5.3.0",
     "zod": "^4.6.7"
