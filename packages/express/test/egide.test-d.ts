@@ -1,5 +1,5 @@
 import { MemoryStore, type GuardMethod, type InferInput } from "@egide-js/core";
-import type { Request } from "express";
+import express, { type ErrorRequestHandler, type Request, type RequestHandler, type Response, type Router } from "express";
 import { describe, expectTypeOf, test } from "vitest";
 import { z } from "zod";
 import { createEgide, type Egide, type EgideOptions } from "../src/index.js";
@@ -35,6 +35,46 @@ describe("createEgide", () => {
   test("requires a string id on the user", () => {
     // @ts-expect-error id must be a string
     createEgide({ ...base, identify: () => ({ id: 1 }) });
+  });
+});
+
+describe("allowUnguarded", () => {
+  test("is an optional list of strings", () => {
+    expectTypeOf<EgideOptions<User>["allowUnguarded"]>().toEqualTypeOf<readonly string[] | undefined>();
+    // @ts-expect-error a single string is not a list
+    createEgide<User>({ ...base, identify: () => null, allowUnguarded: "GET /health" });
+  });
+});
+
+describe("unguarded", () => {
+  test("returns the type it was given", () => {
+    expectTypeOf(egide.unguarded(express.Router())).toEqualTypeOf<Router>();
+    expectTypeOf<RequestHandler<{ id: string }>>().toEqualTypeOf(
+      egide.unguarded((() => undefined) as RequestHandler<{ id: string }>),
+    );
+    expectTypeOf(egide.unguarded((() => undefined) as ErrorRequestHandler)).toEqualTypeOf<ErrorRequestHandler>();
+  });
+
+  test("types the parameters of an inline handler", () => {
+    egide.unguarded((req, res) => {
+      expectTypeOf(req).toEqualTypeOf<Request>();
+      expectTypeOf(res).toExtend<Response>();
+    });
+  });
+
+  test("is accepted in place where Express takes a handler", () => {
+    express().get(
+      "/docs/:page",
+      egide.unguarded((req, res) => {
+        expectTypeOf(req).not.toBeAny();
+        res.send(req.params.page);
+      }),
+    );
+  });
+
+  test("refuses what is not a function", () => {
+    // @ts-expect-error a path is not a handler
+    egide.unguarded("/admin");
   });
 });
 

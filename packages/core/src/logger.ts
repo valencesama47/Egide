@@ -19,10 +19,14 @@ export interface InputIssueDetails {
   unknownKeys?: number;
 }
 
-/** In every event, `route` is a route pattern such as "GET /accounts/:id", never the raw request URL. */
+/** Unless noted, `route` is a route pattern such as "GET /accounts/:id", never the raw request URL. */
 export type LogEvent =
   | ({ type: "incident" } & Incident & InputIssueDetails)
   | { type: "store.unavailable"; at: string }
+  /**
+   * A request refused because the app holds unguarded code. `route` lists all of it, separated by
+   * ", ", and says that it was added after install().
+   */
   | { type: "egide.unguarded_route"; at: string; route: string }
   | { type: "egide.body_already_parsed"; at: string; route: string }
   | { type: "internal.error"; at: string; route: string; stage: "identify" | "input" | "who" | "handler" | "pipeline"; error: unknown }

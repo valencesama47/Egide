@@ -26,11 +26,13 @@ interface Layer {
   rawPath?: unknown;
   path?: unknown;
   keys?: unknown;
+  slash: unknown;
   match(path: string): unknown;
 }
 
 interface RouterInternals {
   stack: Layer[];
+  params: Record<string, unknown>;
   listRoutes?: () => { path: unknown; methods: string[] | undefined; router: unknown }[];
 }
 
@@ -262,7 +264,85 @@ describe(`router internals (express ${expressVersion}, router ${routerVersion})`
     });
   });
 
-  describe("layer.match() as used by allowUnguarded", () => {
+  describe("what the startup scan reads", () => {
+    it('sets layer.slash only for use() without a path or with exactly "/"', () => {
+      const app = express();
+      app.use(noop).use("/", noop);
+      app.use(["/"], noop).use("", noop).use("/{*all}", noop).use(/^/, noop).use("/api", noop);
+      app.get("/", noop);
+
+      expect(routerOf(app).stack.map((layer) => layer.slash)).toEqual([true, true, false, false, false, false, false, false]);
+    });
+
+    it("sets layer.route to undefined on a use() layer instead of leaving it out", () => {
+      const app = express().use(noop);
+      expect("route" in layerAt(routerOf(app).stack, 0)).toBe(true);
+    });
+
+    it("keeps param callbacks by name in router.params", () => {
+      const app = express().param("id", noop);
+      const router = express.Router().param("id", noop);
+
+      expect(routerOf(app).params).toEqual({ id: [noop] });
+      expect((router as unknown as RouterInternals).params).toEqual({ id: [noop] });
+      expect(routerOf(express()).params).toEqual({});
+    });
+
+    it("names the body parsers, and keeps their names on a route", () => {
+      const app = express();
+      app.use(express.json(), express.urlencoded(), express.raw(), express.text());
+      app.post("/a", express.json());
+
+      const [json, urlencoded, raw, text, route] = routerOf(app).stack;
+      const names = [json, urlencoded, raw, text].map((layer) => layer?.name);
+      expect(names).toEqual(["jsonParser", "urlencodedParser", "rawParser", "textParser"]);
+      expect(route?.route?.stack[0]?.name).toBe("jsonParser");
+    });
+
+    it("mounts a sub-app as it is when use() is called on a router", () => {
+      const admin = express();
+      const router = express.Router().use(admin);
+
+      expect(layerAt(stackOf(router), 0).handle).toBe(admin);
+    });
+
+    it("does not call a handler of four or more parameters, but runs param callbacks in front of it", async () => {
+      const called: string[] = [];
+      const app = express();
+      app.param("id", (_req, _res, next) => {
+        called.push("param");
+        next();
+      });
+      const record = (_error: unknown, _req: unknown, _res: unknown, next: () => void): void => {
+        called.push("handler");
+        next();
+      };
+      app.use("/:id", record);
+      app.get("/:id", record as unknown as RequestHandler);
+      const { server, port } = await listen(app);
+
+      const { status } = await send(port, "GET", "/a");
+      await close(server);
+
+      expect(status).toBe(404);
+      expect(called).toEqual(["param"]);
+    });
+
+    it("reads app.handle on each request, from a server and from a parent app", async () => {
+      const app = express();
+      const parent = express().use("/api", app);
+      const direct = await listen(app);
+      const mounted = await listen(parent);
+      Object.assign(app, { handle: noop });
+
+      const responses = await Promise.all([send(direct.port, "GET", "/"), send(mounted.port, "GET", "/api")]);
+      await Promise.all([close(direct.server), close(mounted.server)]);
+
+      expect(responses.map(({ status }) => status)).toEqual([200, 200]);
+    });
+  });
+
+  describe("layer.match() as used by the startup scan", () => {
     it("anchors a route layer at the end of the path", () => {
       const app = express();
       app.get("/health", noop);

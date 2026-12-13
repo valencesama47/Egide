@@ -1,2 +1,2 @@
-export type { Egide, EgideOptions, Guard, GuardOptions } from "./egide.js";
+export type { Egide, EgideOptions, Guard, GuardOptions, Unguarded } from "./egide.js";
 export { createEgide } from "./egide.js";

@@ -440,10 +440,13 @@ describe("responses", () => {
     const pending = Promise.withResolvers<undefined>();
     egide.guard().get("/a", { who: "public" }, () => pending.promise);
     const app = express();
-    app.use("/a", (_req, res, next) => {
-      next();
-      res.status(503).end("timeout");
-    });
+    app.use(
+      "/a",
+      egide.unguarded((_req, res, next) => {
+        next();
+        res.status(503).end("timeout");
+      }),
+    );
     const { url } = await start(egide, app);
 
     const response = await fetch(`${url}/a`);
