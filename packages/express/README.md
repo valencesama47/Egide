@@ -2,7 +2,7 @@
 
 Express 5 adapter for [Egide](https://github.com/valencesama47/Egide).
 
-Pre-release: the API may still change before 0.1. The startup check that refuses routes declared outside Egide is not there yet.
+Pre-release: the API may still change before 0.1.
 
 Requires Node.js 24 or later, with `express` 5, `zod` 4 and `@egide-js/core` as peer dependencies. TypeScript projects also need `@types/express` 5. Without it and with `skipLibCheck: true`, the compiler reports nothing in these declarations, and `req` in `identify` and `app` in `install` silently become `any`.
 
@@ -60,10 +60,75 @@ egide.install(app); // after every other route and middleware
 app.listen(3000);
 ```
 
+## Routes outside Egide
+
+`install(app)` throws when the app holds a route that does not go through a guard, and lists all of them. The app is left unchanged, so `install()` can be called again once it is fixed.
+
+To allow something on purpose, list it in `allowUnguarded` or mark the function with `egide.unguarded()`:
+
+```ts
+import type { Egide } from "@egide-js/express";
+import express, { type Express } from "express";
+
+// createEgide({ ..., allowUnguarded: ["GET /health", "/docs/*"] })
+export function declareUnguarded(app: Express, egide: Egide<{ id: string }>): void {
+  app.get("/health", (_req, res) => {
+    res.send("ok");
+  });
+  app.use("/docs", express.static("docs"));
+  // Not in allowUnguarded: the function itself is marked.
+  app.use(egide.unguarded(express.static("public")));
+}
+```
+
+| Code outside guards | What it needs |
+| --- | --- |
+| Middleware without a path, such as `cors()` or `helmet()` | Nothing |
+| Error handler | Nothing |
+| Middleware with a path | An entry or a mark. In front of guarded routes, a mark: `app.use("/accounts", egide.unguarded(cors()))` |
+| Route | An entry, or a mark on every handler |
+| Static files, even without a path | An entry for their path, or a mark |
+| Router | An entry for its path or a mark, which allow everything in it. Otherwise its content is checked by the same rules, but entries do not apply there |
+| Sub-app | Mount it under a path and list that path. It cannot be marked |
+| `param()` callback | A mark, since it can answer a request before a guard does |
+
+### `allowUnguarded`
+
+Entries cover what is declared on the app itself, not inside a router.
+
+- `"GET /health"` allows the route with exactly this method and path, as written in `app.get("/health", ...)`. `/:page` or `/Health` is another route.
+- GET includes the HEAD requests that Express answers with it. A handler added with `app.head()` needs its own entry.
+- List each method of `app.route()`. For `app.all()`, use `egide.unguarded()`.
+- `"/docs/*"` allows everything mounted with `app.use("/docs", ...)`, and all of it is outside Egide. These entries need `router` 2.3 or later, a dependency of `express` (see `npm ls router`). With an older one, `install()` asks you to update it; the other entries and the marks work.
+- Only plain paths can be listed, with `:name` segments for a route. For a wildcard, a list of paths or a RegExp, use `egide.unguarded()`.
+- An entry that matches nothing on the app is refused.
+- An entry that hides a guarded route is refused, such as `"/accounts/*"` when a guard serves `/accounts/:id`. `"GET /accounts/me"` is accepted and is answered outside Egide.
+
+### `egide.unguarded(handler)`
+
+Allows one function, wherever it is mounted, and returns it. You vouch for it: if it answers requests meant for a guarded route, Egide does not run.
+
+- A package that gives a list of handlers, such as `swaggerUi.serve`, needs a mark on each of them.
+- A marked router is allowed with everything in it, now and later.
+- Mark the final function: `bind()` or a wrapper of your own gives another one, without the mark.
+- Monitoring tools that replace handlers are fine when they keep the original in `__original`, as OpenTelemetry does. With the others, list the path. `param()` callbacks have no path to list, so they cannot be used with such a tool.
+
+### After `install()`
+
+The check runs again on the first request, to catch what was added in between, such as a route on a router that was already mounted. If it finds something, that request and all later ones get a 500 with an `egide.unguarded_route` event, until the code is fixed and the process restarted.
+
+### What the check cannot see
+
+- What a function does. Middleware without a path that answers requests by itself, after reading `req.path` for example, looks like `cors()`. Some GraphQL servers and admin panels work this way, and so does a router or a sub-app wrapped in a function.
+- What runs before or beside the app: a function given to `http.createServer()` that answers without calling the app, WebSocket upgrades, a parent app that this one is mounted in.
+- What is added after the first request.
+- What is added after `install()`, when requests reach the app through a reference to `app.handle` taken before `install()`, or through `app.router.handle()`: these skip the check on the first request.
+- Some body parsers in front of guarded routes: those that do not come from Express, wrapped ones, and those that only run for some values of a path parameter. A guarded request whose body they parsed gets a 500.
+
 ## Things to know
 
-- `install(app)` comes last. It also adds the 404 and error handlers, so nothing mounted on the app afterwards is reached.
-- Do not mount `express.json()` or another body parser in front of guarded routes. Egide parses JSON itself, after the caller is identified; a request whose body is already parsed gets a 500.
+- `install(app)` comes last. It also adds the 404 and error handlers, so middleware added to the app afterwards is never reached, and a route added afterwards blocks every request.
+- Do not mount `express.json()` or another body parser in front of guarded routes. Egide parses JSON itself, after the caller is identified. `install()` refuses `express.json()`, `urlencoded()`, `raw()` and `text()` when they can run before a guarded route, marked or not. A parser on the routes that need it, such as a webhook, is fine.
 - Paths accept static segments and `:name` segments only. Case and a trailing slash do not matter, and two routes that match the same requests are refused. The first declared route wins, so declare `/me` before `/:id`.
 - The `case sensitive routing` and `strict routing` settings of the app do not apply inside guards.
 - A request refused by `who` gets the same 404 as an unknown route, which hides whether the resource exists. It does not hide the route itself: a 400, 401 or 429 shows that the route is declared.

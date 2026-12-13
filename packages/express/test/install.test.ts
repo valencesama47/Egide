@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createEgide, type EgideOptions, type GuardOptions } from "../src/index.js";
 import { clientErrors } from "./fixtures/readme-client-errors.js";
-import { HASH_KEY, listen, setup, start, type User } from "./helpers.js";
+import { HASH_KEY, setup, start, type User } from "./helpers.js";
 
 const publicRoute = { who: "public" } as const;
 const ok = (): string => "ok";
@@ -187,20 +187,18 @@ describe("install", () => {
     }).not.toThrow();
   });
 
-  it("serves the routes the app declared before and hides the ones declared after", async () => {
-    const { egide } = setup();
+  it("serves the allowed routes of the app next to the guards", async () => {
+    const { egide } = setup({ allowUnguarded: ["GET /health"] });
+    egide.guard().get("/a", publicRoute, ok);
     const app = express();
     app.get("/health", (_req, res) => {
       res.send("up");
     });
-    egide.install(app);
-    app.get("/late", (_req, res) => {
-      res.send("late");
-    });
-    const { url } = await listen(app);
+    const { url } = await start(egide, app);
 
     expect(await (await fetch(`${url}/health`)).text()).toBe("up");
-    expect((await fetch(`${url}/late`)).status).toBe(404);
+    expect((await fetch(`${url}/a`)).status).toBe(200);
+    expect((await fetch(`${url}/nowhere`)).status).toBe(404);
   });
 });
 
@@ -380,7 +378,7 @@ describe("error handler", () => {
       throw new Error("boom");
     };
     egide.guard().get("/a", publicRoute, fail);
-    const { url } = await start(egide, express().use("/middleware", fail));
+    const { url } = await start(egide, express().use("/middleware", egide.unguarded(fail)));
 
     expect((await fetch(`${url}/a`)).status).toBe(500);
     expect((await fetch(`${url}/middleware`)).status).toBe(500);

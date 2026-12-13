@@ -45,6 +45,6 @@ function isSupported(segment: string): boolean {
   return (PARAM_SEGMENT.test(segment) && segment !== ":__proto__") || (STATIC_SEGMENT.test(segment) && segment !== "." && segment !== "..");
 }
 
-function isParam(segment: string): boolean {
+export function isParam(segment: string): boolean {
   return segment.startsWith(":");
 }

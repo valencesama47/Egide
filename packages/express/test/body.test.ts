@@ -244,8 +244,14 @@ describe("a client that leaves while its body is read", () => {
 });
 
 describe("a body read before Egide", () => {
+  // install() refuses express.json() itself, but cannot see it in another function.
+  const parseJson: RequestHandler = express.json();
+  const wrappedParser: RequestHandler = (req, res, next) => {
+    void parseJson(req, res, next);
+  };
+
   it("fails closed when a global parser ran first", async () => {
-    const api = await startApi([express.json()]);
+    const api = await startApi([wrappedParser]);
 
     const response = await post(api, "/items", [JSON_HEADER, sized('{"label":"x"}')], '{"label":"x"}');
 
@@ -258,7 +264,7 @@ describe("a body read before Egide", () => {
   });
 
   it("serves requests without a body behind a global parser", async () => {
-    const api = await startApi([express.json()]);
+    const api = await startApi([wrappedParser]);
 
     expect(statusOf(await post(api, "/empty", [], ""))).toBe(200);
   });

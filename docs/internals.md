@@ -81,11 +81,11 @@ Hypothesis tested: router 2 does not keep the mount path of `app.use("/x", route
 - router 2.0.0 to 2.2.x: holds. The path only lives inside the matcher closures; nothing on the layer holds `"/x"` until a match has run.
 - router 2.3.0: does not hold. The layer keeps it as `layer.rawPath`, and the new public `Router#listRoutes()` returns `{ path, methods, router }` for routes and mounted routers (not for plain middleware or sub-apps).
 
-express 5.3.0 accepts router `^2.2.0`, and router is not a peer of `@egide-js/express`, so the scan cannot require 2.3. It must not depend on `rawPath` or `listRoutes()`: build route patterns for guarded routes from the `prefix` given to `egide.guard()`, and match `allowUnguarded` entries with `layer.match(samplePath)`. `rawPath` can improve error messages when present.
+express 5.3.0 accepts router `^2.2.0`, and router is not a peer of `@egide-js/express`, so the scan cannot require 2.3. Only entries such as `"/static/*"` need it. The scan takes the patterns of guarded routes from the `prefix` given to `egide.guard()`.
 
 ### Matching sample paths
 
-`allowUnguarded` entries are checked by calling `layer.match(samplePath)` on the layers found by the scan. Pinned behavior:
+The scan calls `layer.match(samplePath)` only to find the body parsers that run before a guarded route. `allowUnguarded` entries are never matched this way. Pinned behavior:
 
 | Assumption | Result |
 | --- | --- |
@@ -104,13 +104,21 @@ The scan must only test the result of `match()` for truthiness, and must not rea
 
 ### 0.1 design decision for unguarded code
 
-Taken from the facts above, so the scan never depends on `rawPath`, `listRoutes()` or the side effects of `match()`:
+`packages/express/src/router.ts` is the only file that reads these structures. It checks the shape of every layer. When a field is missing in the router of the app or of a guard, it throws with the express and router versions. A nested router with another shape, such as one of Express 4 from a dependency, is reported like any other mount. `scan.ts` walks the stack and `allow-unguarded.ts` compares it with the option. `install()` scans before it mounts anything, so a refused app is unchanged.
 
-- A sub-app (`mounted_app` layer) makes the scan fail closed, unless its mount prefix is listed in `allowUnguarded` as a prefix pattern, for example `"/admin/*"`. The scan checks the entry by calling `layer.match("/admin/x")` with a sample path built from the pattern. Everything inside an allowed sub-app is then outside Egide, which the documentation must state.
-- Routes of a router that was not created by `egide.guard()` are allowed only when an `allowUnguarded` entry covers them:
-  - an exact pattern for a route registered directly on the app (`"GET /health"`), matched with `layer.match()` on a sample path and with the method read from `route.methods`;
-  - a mount prefix (`"/static/*"`) for a router or middleware mounted with `app.use()`, matched on the `use()` layer itself.
-- Exact patterns are not resolved inside unguarded nested routers: their full path would need the mount path, which router < 2.3 does not expose.
+**Routes.** `"GET /health"` is compared with `route.path` by string equality, for the method of each handler in `route.stack`. It is never matched with a sample path: `app.get("/:x")` matches `/health` too. Exact entries only apply to the app router, because the full path of a nested route needs the mount path, which router < 2.3 does not expose.
+
+**Mounts.** `"/static/*"` is compared with `layer.rawPath`, less a trailing slash. Router < 2.3 does not keep the path, and trying URLs with `layer.match()` cannot tell `"/static"` from `"{/admin}/static"` or `[["/static", "/admin"]]`. `install()` then refuses the entry and asks to update router: 2.3 is within the range of every express 5. The other entries and the marks work on every version.
+
+**Entries that overlap a guard.** Everything on the app runs before the guards. An entry is refused when it covers a whole guarded route or cuts across it (`"GET /:section/me"` and `/accounts/:id`). It may fix the value of a guarded parameter (`"GET /accounts/me"`), as a route declared first does in Express.
+
+**Marks.** `egide.unguarded()` keeps functions in a `WeakSet` of the instance. A symbol property could be set by any dependency, could be copied to another function along with the other properties, and cannot be added to a frozen function. The cost is that a wrapped function is no longer marked. OpenTelemetry (checked with `@opentelemetry/instrumentation-express` 0.74.1) replaces `layer.handle` inside `use()` and keeps the original in `__original`, as everything built on shimmer does, so the scan follows that property. A wrapper is trusted when the original is marked. When the original is a router, its routes are checked, and the wrapper is checked too unless it has the properties of the router, as the one of OpenTelemetry does.
+
+**Without a path.** `layer.slash` is true only for `use()` without a path or with `"/"`. Such middleware is trusted, unless it is a sub-app, another framework with a `stack`, or named `serveStatic`. Names are only used to refuse, since a function can take any name. Handlers of four or more parameters are skipped, as the router does. The callbacks of `param()` must be marked: they run before the layer they belong to, a guard included, even when that layer is an error handler.
+
+**Body parsers.** They are recognized by name and refused when their layer, and the routers above it, match a sample URL of a guarded route, with a fixed value for each parameter. A mark does not lift this. A parser that only covers some values of a guarded parameter (`/accounts/import` and `/accounts/:id`) is not found; the check of `req.body` in the route handler answers 500.
+
+**Second scan.** `install()` replaces `app.handle`, which Express reads on each request from a server and from a parent app, with a function that scans once before the first request. A layer at the front of the stack would not do: one inserted before it later would answer first. The layers added by `install()` are remembered as objects, not by function, because monitoring tools replace `layer.handle`. Code that kept a reference to `app.handle` from before `install()`, or that calls `app.router.handle()`, skips this scan. Changes to the route objects or layers of Egide's own guards are not inspected. A route added to the app after `install()` is reported even where the catch-all would hide it.
 
 ### Automatic OPTIONS and HEAD
 

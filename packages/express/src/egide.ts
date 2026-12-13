@@ -22,13 +22,23 @@ import express, {
   type Response,
   type Router,
 } from "express";
+import { parseAllowUnguarded, type GuardedRoute } from "./allow-unguarded.js";
 import { createBodyReader } from "./body.js";
 import { formatPath, matchKey, paramNames, parsePath, type PathSegments } from "./path.js";
 import { sendFailure, sendOutcome } from "./respond.js";
+import { interceptRequests, isApplication, readAppRouter, readOwnRouter } from "./router.js";
+import type { ScanRules } from "./scan.js";
+import { assertAppIsGuarded, createFirstRequestCheck } from "./startup-check.js";
 
 export interface EgideOptions<U extends Actor> extends CoreOptions {
   /** Returns the caller, or null when anonymous. Runs before the body is read, so req.body is undefined. */
   identify: (req: Request) => U | null | Promise<U | null>;
+  /**
+   * What install() accepts outside of guards, when declared on the app itself: "GET /health" for a
+   * route with exactly this method and path, "/static/*" for everything mounted at "/static". An
+   * entry that matches nothing is refused.
+   */
+  allowUnguarded?: readonly string[];
 }
 
 export interface GuardOptions {
@@ -48,11 +58,27 @@ export interface Guard<U extends Actor> {
   readonly delete: GuardMethod<U>;
 }
 
+/**
+ * The overloads give the parameters of an inline handler their types, and accept a handler typed for
+ * its own path.
+ */
+export interface Unguarded {
+  <T extends RequestHandler>(handler: T): T;
+  <T extends ErrorRequestHandler>(handler: T): T;
+  <T extends (...args: never[]) => unknown>(handler: T): T;
+}
+
 export interface Egide<U extends Actor> {
   readonly guard: (options?: GuardOptions) => Guard<U>;
   /**
+   * Allows this very function outside of guards, wherever it is mounted, and returns it. A router is
+   * allowed with everything in it. A sub-app cannot be marked: list its path in allowUnguarded.
+   */
+  readonly unguarded: Unguarded;
+  /**
    * Mounts every guard on the app, then the 404 and error handlers. Call it once, after all routes
-   * and middleware and before listen(): nothing added to the app later is reached.
+   * and middleware and before listen(): a route added later blocks every request with a 500.
+   * Throws, with the app unchanged, when a route of the app is neither guarded nor allowed.
    */
   readonly install: (app: Application) => void;
 }
@@ -73,6 +99,14 @@ export function createEgide<U extends Actor>(options: EgideOptions<U>): Egide<U>
   const toHandler = createRouteHandlers(options, core);
   const declaredRoutes = new Map<string, string>();
   const mounts: Mount[] = [];
+  const guarded: GuardedRoute[] = [];
+  const marked = new WeakSet<object>();
+  const rules: ScanRules = {
+    allowed: parseAllowUnguarded(options.allowUnguarded),
+    marked,
+    guarded,
+    own: new WeakSet<object>(),
+  };
   let installed = false;
 
   function assertNotInstalled(action: string): void {
@@ -103,6 +137,7 @@ export function createEgide<U extends Actor>(options: EgideOptions<U>): Egide<U>
           handler,
         });
         claimRoute(declaredRoutes, route.routeId, `${name} ${matchKey(full)}`);
+        guarded.push({ routeId: route.routeId, method: name, segments: full });
         router[toRouterMethod(name)](formatPath(own), toHandler(route));
       };
 
@@ -115,6 +150,22 @@ export function createEgide<U extends Actor>(options: EgideOptions<U>): Egide<U>
     };
   }
 
+  function unguarded<T extends (...args: never[]) => unknown>(handler: T): T {
+    assertNotInstalled("unguarded() called");
+    if (Array.isArray(handler)) {
+      throw new Error("egide: unguarded() takes one function, mark each function of the list");
+    }
+    if (typeof (handler as unknown) !== "function") {
+      throw new Error("egide: unguarded() expects a function");
+    }
+    if (isApplication(handler)) {
+      // Express mounts a sub-app behind a function of its own, so the mark would not be seen.
+      throw new Error('egide: unguarded() cannot mark a sub-app, list its path in allowUnguarded, such as "/admin/*"');
+    }
+    marked.add(handler);
+    return handler;
+  }
+
   function install(app: Application): void {
     if (installed) {
       throw new Error("egide: install() called twice");
@@ -123,16 +174,25 @@ export function createEgide<U extends Actor>(options: EgideOptions<U>): Egide<U>
     if (installedApps.has(app)) {
       throw new Error("egide: another instance is already installed on this app");
     }
+    assertAppIsGuarded(app, rules);
+    const routes = mounts.flatMap(({ router }) => readOwnRouter(router).stack);
+    interceptRequests(app, createFirstRequestCheck(app, rules, core.log));
     installedApps.add(app);
     installed = true;
+    const before = readAppRouter(app).stack.length;
     for (const { prefix, router } of mounts) {
       app.use(prefix, router);
     }
     app.use(sendNotFound);
     app.use(createErrorHandler(core.log));
+    // By layer, not by function: some monitoring tools replace the functions when they are mounted.
+    const added = readAppRouter(app).stack.slice(before);
+    for (const layer of [...added, ...routes]) {
+      rules.own.add(layer);
+    }
   }
 
-  return { guard, install };
+  return { guard, unguarded, install };
 }
 
 function createRouteHandlers<U extends Actor>(
