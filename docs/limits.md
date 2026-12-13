@@ -1,0 +1,48 @@
+# Known limits
+
+What Egide 0.1 does not do, or does in a way that may surprise you. The limits of the startup check are in the [Express README](../packages/express/README.md#what-the-check-cannot-see), those of the lint rule in the [ESLint plugin README](../packages/eslint-plugin/README.md#what-it-cannot-see).
+
+## What stays your job
+
+- **Authentication.** Egide trusts what `identify` returns.
+- **The `who` rules.** Egide makes sure that each route has one, not that it is right. `who: () => true` lets in every identified user.
+- **What the handler returns.** It is sent as is. If you return a database row with a `passwordHash` column, the client gets it. Pick the fields to send.
+- **Denial of service.** The limits slow down abuse, but each request still reaches Node.js. Keep a proxy or a CDN in front.
+
+## Access rules
+
+- `who` and the handler run one after the other. The owner of a record can change in between, so check it again in the transaction of a sensitive write.
+- A refusal gets the same 404 as an unknown route, but not at the same speed: `who` often reads the database first. Someone who measures response times may tell the two apart. Random ids make this useless.
+- The 404 hides whether a record exists, not whether a route does. A 400, 401 or 429 shows that the route is declared.
+
+## Rate limits
+
+- A route without `limit` is only covered by `ipLimit`, and by nothing if you did not set it.
+- Windows are fixed. With `max: 60, per: "1m"`, a client can send 60 requests at the end of a window and 60 at the start of the next.
+- IPv6 addresses count by /64 block. A customer with a larger block, such as a /56, can use 256 separate limits.
+- People behind one company or mobile network may share an IP address. Keep `ipLimit` high and use route limits, which count per user once identified.
+- An app that listens on a Unix socket sees no IP address, so all clients share one `ipLimit` and all anonymous callers one route limit, whatever `trustProxy` is. Node.js prints a warning.
+
+## `MemoryStore`
+
+- Counters live in the memory of one process. With four processes, a limit of 5 lets up to 20 requests through. A Redis store is planned for 0.4.
+- A restart resets every counter and score.
+- When it is full, it drops the counters that have gone longest without a request, so their limits start again from zero.
+
+## When the store fails
+
+If a store of your own fails or is too slow, Egide logs `store.unavailable` and goes on **without rate limits and scores** until it answers again. After a failure, it waits 2 seconds before trying the store again. Validation and `who` still apply. Refusing requests instead would turn a store failure into a failure of your API.
+
+## `hashKey` and personal data
+
+- Changing `hashKey` changes every hash. Counters and scores start again from zero, and the new logs can no longer be matched with the old ones.
+- Hashes are pseudonyms, not anonymous data: whoever has the key can check whether a hash belongs to a given user. Treat the logs as personal data.
+- `retentionDays` covers the scores in the store. How long you keep the logs is up to you.
+
+## Requests and responses
+
+- `who` and the handler receive `user` and `input`, not `req` and `res`. Put what they need from the request, such as a tenant, in the user that `identify` returns.
+- JSON bodies only, read in full before the handler. No forms, file uploads or streams: serve those routes [outside Egide](../packages/express/README.md#routes-outside-egide).
+- JSON responses only: `reply()` refuses a `Content-Type` header, and a Buffer is sent as JSON.
+- `bodyLimit` is the same for all routes.
+- Express 5 only, on Node.js 24 or later, as ES modules.

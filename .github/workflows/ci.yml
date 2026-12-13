@@ -49,6 +49,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      # The budget is far above the usual result, so only a very large regression fails.
+      - run: pnpm bench
       - name: Pack published packages
         run: pnpm -r --filter "./packages/*" pack --pack-destination "$RUNNER_TEMP/packs"
       - name: publint
