@@ -573,7 +573,6 @@ describe("createPipeline", () => {
         request(createAccount({ input: { body } }), { token: "alice", body: { kind: "json", value: { a: "x", c: 1, d: 2 } } }),
       );
 
-      // The issue codes are left out: they differ between Zod 4.0 and 4.6.
       expect(incidents(events).map((incident) => incident.unknownKeys)).toEqual([1, 2]);
     });
 
@@ -599,15 +598,24 @@ describe("createPipeline", () => {
       expect((await run(request(optional, { token: "alice" }))).status).toBe(200);
     });
 
-    it("accepts async refinements", async () => {
-      const { run } = setup();
-      const body = z.strictObject({ label: z.string().refine(async (label) => Promise.resolve(label !== "taken")) });
+    it("answers 500 when a check returns a promise, without calling the handler", async () => {
+      const handler = vi.fn();
+      const { run, events } = setup();
+      const body = z.strictObject({ label: z.string().refine((label) => Promise.resolve(label !== "taken")) });
 
-      const post = (label: string): TestRequest =>
-        request(createAccount({ input: { body } }), { token: "alice", body: { kind: "json", value: { label } } });
+      const outcome = await run(
+        request(createAccount({ input: { body }, handler }), { token: "alice", body: { kind: "json", value: { label: "free" } } }),
+      );
 
-      expect((await run(post("free"))).status).toBe(201);
-      expect((await run(post("taken"))).status).toBe(400);
+      expectError(outcome, 500, "internal");
+      expect(handler).not.toHaveBeenCalled();
+      expect(events).toMatchObject([
+        {
+          type: "internal.error",
+          stage: "input",
+          error: { message: "egide: an input schema holds an async check or transform: do it in who or in the handler" },
+        },
+      ]);
     });
 
     it("reads the body once", async () => {

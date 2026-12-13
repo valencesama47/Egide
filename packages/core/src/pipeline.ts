@@ -187,7 +187,7 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
         // Nobody is left to answer, and a dropped connection is not a signal against the caller.
         return { ok: false, outcome: errorOutcome("invalid_input") };
       }
-      checked = await validateInput(request.route.schemas, { params: request.params, query: request.query, body });
+      checked = validateInput(request.route.schemas, { params: request.params, query: request.query, body });
     } catch (error) {
       logInternalError(ctx, "input", error);
       return { ok: false, outcome: errorOutcome("internal") };

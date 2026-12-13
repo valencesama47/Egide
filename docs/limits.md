@@ -8,6 +8,7 @@ What Egide 0.1 does not do, or does in a way that may surprise you. The limits o
 - **The `who` rules.** Egide makes sure that each route has one, not that it is right. `who: () => true` lets in every identified user.
 - **What the handler returns.** It is sent as is. If you return a database row with a `passwordHash` column, the client gets it. Pick the fields to send.
 - **Denial of service.** The limits slow down abuse, but each request still reaches Node.js. Keep a proxy or a CDN in front.
+- **Recursive schemas.** Some of them take Zod a time that doubles with each level of the input, so a body of a few hundred bytes can block the process. In a recursive schema, do not copy the value in `z.preprocess()`, and do not recurse on both sides of a `.pipe()` or a `z.intersection()`. Egide refuses recursive `zod/mini` schemas at startup for the same reason, but does not detect the other cases.
 
 ## Access rules
 
@@ -18,6 +19,7 @@ What Egide 0.1 does not do, or does in a way that may surprise you. The limits o
 ## Rate limits
 
 - A route without `limit` is only covered by `ipLimit`, and by nothing if you did not set it.
+- On a public route such as a login or a password reset, a route limit counts a signed-in caller per account, not per IP address. Someone with eight accounts gets eight times the limit to guess passwords. Set `ipLimit` as well, which counts every request of an IP address.
 - Windows are fixed. With `max: 60, per: "1m"`, a client can send 60 requests at the end of a window and 60 at the start of the next.
 - IPv6 addresses count by /64 block. A customer with a larger block, such as a /56, can use 256 separate limits.
 - People behind one company or mobile network may share an IP address. Keep `ipLimit` high and use route limits, which count per user once identified.

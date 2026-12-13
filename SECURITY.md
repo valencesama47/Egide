@@ -22,4 +22,4 @@ Egide is security tooling, so a bypass of its guarantees counts as a vulnerabili
 - request bodies, tokens or passwords written to the logs;
 - a rate limit that can be evaded by forging `X-Forwarded-For` when `trustProxy` is `false`.
 
-The limits listed in the documentation (for example raw SQL queries escaping the data budget) are known and not treated as vulnerabilities.
+The limits listed in the documentation (see [Known limits](docs/limits.md)) are known and not treated as vulnerabilities.

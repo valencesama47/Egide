@@ -50,7 +50,7 @@ type ParseResult =
   | { readonly success: false; readonly error: { readonly issues: readonly ParseIssue[] } };
 
 interface ParsableSchema {
-  safeParseAsync(value: unknown): Promise<ParseResult>;
+  safeParse(value: unknown): ParseResult;
 }
 
 const MAX_ISSUES = 10;
@@ -60,12 +60,13 @@ const MAX_ISSUES = 10;
  * paths start with the slot name and hold schema keys and array indexes, never a client-sent key: Zod
  * reports undeclared keys of a strict object in `keys`, which are only counted. The one exception is
  * a path set by the application itself in a refine or superRefine (`ctx.addIssue({ path })`), which
- * is logged as given. Throws when a schema callback (refine, transform) throws.
+ * is logged as given. Throws when a schema callback (refine, transform) throws or
+ * returns a promise.
  */
-export async function validateInput(schemas: RouteSchemas, raw: RawInput): Promise<InputCheck> {
-  const params = await validateRecord(schemas.params, raw.params, "params");
-  const query = await validateRecord(schemas.query, raw.query, "query");
-  const body = await validateBody(schemas.body, raw.body);
+export function validateInput(schemas: RouteSchemas, raw: RawInput): InputCheck {
+  const params = validateRecord(schemas.params, raw.params, "params");
+  const query = validateRecord(schemas.query, raw.query, "query");
+  const body = validateBody(schemas.body, raw.body);
   const issues = [...params.issues, ...query.issues, ...body.issues];
   if (issues.length === 0) {
     return {
@@ -81,11 +82,11 @@ export async function validateInput(schemas: RouteSchemas, raw: RawInput): Promi
   };
 }
 
-async function validateRecord(
+function validateRecord(
   schema: InputSchema | undefined,
   value: Readonly<Record<string, unknown>>,
   slot: "params" | "query",
-): Promise<SlotResult> {
+): SlotResult {
   if (schema !== undefined) {
     return parse(schema, value, slot);
   }
@@ -97,7 +98,7 @@ async function validateRecord(
   return { value: undefined, issues: [{ path: [slot], code: "unrecognized_keys" }], unknownKeys };
 }
 
-async function validateBody(schema: InputSchema | undefined, body: ReceivedBody): Promise<SlotResult> {
+function validateBody(schema: InputSchema | undefined, body: ReceivedBody): SlotResult {
   if (body.kind === "invalid") {
     return { value: undefined, issues: [{ path: ["body"], code: "invalid_body" }], unknownKeys: 0 };
   }
@@ -109,8 +110,8 @@ async function validateBody(schema: InputSchema | undefined, body: ReceivedBody)
     : { value: undefined, issues: [], unknownKeys: 0 };
 }
 
-async function parse(schema: InputSchema, value: unknown, slot: string): Promise<SlotResult> {
-  const result = await (schema as unknown as ParsableSchema).safeParseAsync(value);
+function parse(schema: InputSchema, value: unknown, slot: string): SlotResult {
+  const result = safeParse(schema as unknown as ParsableSchema, value);
   if (result.success) {
     return { value: result.data, issues: [], unknownKeys: 0 };
   }
@@ -118,25 +119,57 @@ async function parse(schema: InputSchema, value: unknown, slot: string): Promise
   return {
     value: undefined,
     issues: issues.map((issue) => ({ path: [slot, ...issue.path.filter(isPathSegment)], code: issue.code })),
-    unknownKeys: sumUnknownKeys(issues),
+    unknownKeys: countUnknownKeys(issues),
   };
 }
 
-function sumUnknownKeys(issues: readonly ParseIssue[]): number {
-  return issues.reduce((sum, issue) => sum + unknownKeysOf(issue), 0);
+// Never safeParseAsync: in Zod 4.5 to 4.6 at least, when two union options share a recursive schema
+// with an async check, the second one takes the unfinished result of the first as valid, so refused
+// input is accepted.
+function safeParse(schema: ParsableSchema, value: unknown): ParseResult {
+  try {
+    return schema.safeParse(value);
+  } catch (error) {
+    if (error instanceof Error && error.constructor.name === "$ZodAsyncError") {
+      throw new Error("egide: an input schema holds an async check or transform: do it in who or in the handler", { cause: error });
+    }
+    throw error;
+  }
 }
 
 // In a union, every option reports the keys it does not declare, so a key refused by all options
 // would count once per option. The option with the fewest unknown keys is the closest match, and
 // only its count is kept.
-function unknownKeysOf(issue: ParseIssue): number {
-  if (issue.code === "unrecognized_keys") {
-    return issue.keys?.length ?? 0;
+// Zod shares issue objects between the options of nested unions: without the cache, the time would
+// double with each level, and a body of 1 KB could block the process for seconds.
+function countUnknownKeys(issues: readonly ParseIssue[]): number {
+  const counts = new Map<ParseIssue, number>();
+
+  function sum(list: readonly ParseIssue[]): number {
+    return list.reduce((total, issue) => total + countOnce(issue), 0);
   }
-  if (issue.code === "invalid_union" && issue.errors !== undefined && issue.errors.length > 0) {
-    return Math.min(...issue.errors.map(sumUnknownKeys));
+
+  function countOnce(issue: ParseIssue): number {
+    const cached = counts.get(issue);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const count = countIssue(issue);
+    counts.set(issue, count);
+    return count;
   }
-  return 0;
+
+  function countIssue(issue: ParseIssue): number {
+    if (issue.code === "unrecognized_keys") {
+      return issue.keys?.length ?? 0;
+    }
+    if (issue.code === "invalid_union" && issue.errors !== undefined && issue.errors.length > 0) {
+      return Math.min(...issue.errors.map(sum));
+    }
+    return 0;
+  }
+
+  return sum(issues);
 }
 
 function isPathSegment(segment: PropertyKey): segment is string | number {

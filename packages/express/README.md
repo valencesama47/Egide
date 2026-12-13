@@ -4,7 +4,7 @@ Express 5 adapter for [Egide](https://github.com/valencesama47/Egide).
 
 Pre-release: the API may still change before 0.1.
 
-Requires Node.js 24 or later, with `express` 5, `zod` 4 and `@egide-js/core` as peer dependencies. TypeScript projects also need `@types/express` 5. Without it and with `skipLibCheck: true`, the compiler reports nothing in these declarations, and `req` in `identify` and `app` in `install` silently become `any`.
+Requires Node.js 24 or later, with `express` 5, `zod` 4.5 or a later 4.x, and `@egide-js/core` as peer dependencies. TypeScript projects also need `@types/express` 5. Without it and with `skipLibCheck: true`, the compiler reports nothing in these declarations, and `req` in `identify` and `app` in `install` silently become `any`.
 
 ## Usage
 
