@@ -62,7 +62,7 @@ app.listen(3000);
 
 ## Routes outside Egide
 
-`install(app)` throws when the app holds a route that does not go through a guard, and lists all of them. The app is left unchanged, so `install()` can be called again once it is fixed.
+`install(app)` throws when the app holds a route that does not go through a guard, and lists all of them. The app is left unchanged, so `install()` can be called again once it is fixed. The `no-unguarded-route` rule of [`@egide-js/eslint-plugin`](https://github.com/valencesama47/Egide/tree/main/packages/eslint-plugin) reports most of them in the editor.
 
 To allow something on purpose, list it in `allowUnguarded` or mark the function with `egide.unguarded()`:
 
