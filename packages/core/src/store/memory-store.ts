@@ -68,6 +68,10 @@ export class MemoryStore implements Store {
     if (typeof input !== "object" || input === null) {
       throw new Error("egide: MemoryStore options must be an object");
     }
+    const unknownKey = Object.keys(input).find((key) => key !== "maxKeys" && key !== "now");
+    if (unknownKey !== undefined) {
+      throw new Error(`egide: unknown MemoryStore option "${unknownKey}", expected maxKeys or now`);
+    }
     const { maxKeys = DEFAULT_MAX_KEYS, now = monotonicNow } = options;
     if (typeof maxKeys !== "number" || !Number.isSafeInteger(maxKeys) || maxKeys < MIN_KEYS || maxKeys > MAX_KEYS) {
       throw new Error(`egide: maxKeys must be an integer from ${String(MIN_KEYS)} to ${String(MAX_KEYS)}`);

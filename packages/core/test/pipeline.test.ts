@@ -691,6 +691,7 @@ describe("createPipeline", () => {
           route: "GET /accounts/:id",
           actorHash: aliceHash,
           signal: "limit.exceeded",
+          limit: "route",
           score: 15,
           action: "block",
           mode: "enforce",
@@ -711,7 +712,7 @@ describe("createPipeline", () => {
       expect(outcomes.map((outcome) => outcome.status)).toEqual([200, 200, 200, 200, 200, 200]);
       expect(handler).toHaveBeenCalledTimes(6);
       expect(incidents(events)).toEqual([
-        expect.objectContaining({ signal: "limit.exceeded", action: "block", mode: "observe", score: 15 }),
+        expect.objectContaining({ signal: "limit.exceeded", limit: "route", action: "block", mode: "observe", score: 15 }),
       ]);
     });
 
@@ -723,7 +724,21 @@ describe("createPipeline", () => {
 
       expect(second.status).toBe(200);
       expect(incidents(events)).toEqual([
-        expect.objectContaining({ signal: "limit.exceeded", actorHash: ipHash, action: "block", mode: "observe" }),
+        expect.objectContaining({ signal: "limit.exceeded", limit: "ip", actorHash: ipHash, action: "block", mode: "observe" }),
+      ]);
+    });
+
+    it("logs one incident per limit passed in observe mode", async () => {
+      const { run, events } = setup({ mode: "observe", ipLimit: { max: 1, per: "1m" } });
+      const compiled = route({ limit: { max: 1, per: "1m" } });
+
+      await run(request(compiled, { token: "alice" }));
+      const second = await run(request(compiled, { token: "alice" }));
+
+      expect(second.status).toBe(200);
+      expect(incidents(events)).toEqual([
+        expect.objectContaining({ limit: "ip", actorHash: ipHash }),
+        expect.objectContaining({ limit: "route", actorHash: aliceHash }),
       ]);
     });
 

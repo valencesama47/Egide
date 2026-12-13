@@ -83,6 +83,8 @@ export interface Egide<U extends Actor> {
   readonly install: (app: Application) => void;
 }
 
+const ADAPTER_OPTIONS: readonly (keyof EgideOptions<Actor>)[] = ["identify", "allowUnguarded"];
+
 // The 404 handler of the first instance would hide every route of a second one.
 const installedApps = new WeakSet<Application>();
 
@@ -93,7 +95,7 @@ interface Mount {
 
 /** Validates the options and throws on the first invalid one. */
 export function createEgide<U extends Actor>(options: EgideOptions<U>): Egide<U> {
-  const resolved = resolveCoreOptions(options);
+  const resolved = resolveCoreOptions(options, ADAPTER_OPTIONS);
   // Wrapped once for the adapter and the pipeline, so a failing callback gives one warning a minute in all.
   const core = { ...resolved, log: createSafeLog(resolved.log) };
   const toHandler = createRouteHandlers(options, core);

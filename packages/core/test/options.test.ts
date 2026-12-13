@@ -69,9 +69,19 @@ describe("resolveCoreOptions", () => {
     });
   });
 
-  it("ignores options it does not own, so adapters can extend them", () => {
-    const options = { ...valid, identify: () => null, allowUnguarded: ["GET /health"] };
-    expect(resolveCoreOptions(options).mode).toBe("enforce");
+  it("accepts the options an adapter names as its own", () => {
+    const options = { ...valid, identify: () => null };
+    expect(resolveCoreOptions(options, ["identify"]).mode).toBe("enforce");
+  });
+
+  it.each([
+    ["ipLimits", { max: 300, per: "1m" }],
+    ["identify", () => null],
+    ["ipLimits", undefined],
+  ])("refuses the unknown option %s", (key, value) => {
+    expect(() => resolveCoreOptions(withOption(key, value))).toThrow(
+      `egide: unknown option "${key}", expected one of mode, store, hashKey, trustProxy, storeTimeoutMs, retentionDays, ipLimit, bodyLimit, log`,
+    );
   });
 
   it.each([[undefined], [null], ["options"]])("refuses %j as options", (options) => {
@@ -143,6 +153,12 @@ describe("resolveRateLimit", () => {
 
   it.each([[undefined], [null], [60]])("refuses %j", (value) => {
     expect(() => resolveRateLimit(value, "limit")).toThrow("egide: limit must be an object with max and per");
+  });
+
+  it("refuses an unknown key", () => {
+    expect(() => resolveRateLimit({ max: 60, per: "1m", burst: 10 }, "ipLimit")).toThrow(
+      'egide: ipLimit has an unknown key "burst", expected max and per',
+    );
   });
 
   it.each([[undefined], [1.5], [-3], ["60"]])("refuses the max %j", (max) => {

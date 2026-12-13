@@ -16,17 +16,17 @@ Access rules always apply: observing them would mean serving the data of other u
 
 ## Use it
 
-1. Deploy with `mode: "observe"` and your first guess for the route limits, without `ipLimit`. The event does not say whether `ipLimit` or the route limit was passed, so tune one, then the other.
+1. Deploy with `mode: "observe"` and your first guess for `ipLimit` and the route limits.
 2. Let it run over a typical period, a full week if your traffic follows the week.
 3. Look for incidents where `signal` is `limit.exceeded`:
 
    ```json
-   {"type":"incident","id":"...","at":"2026-12-13T16:47:37.341Z","route":"POST /notes","actorHash":"32e8b999...","signal":"limit.exceeded","score":15,"action":"block","mode":"observe"}
+   {"type":"incident","id":"...","at":"2026-12-13T16:47:37.341Z","route":"POST /notes","actorHash":"32e8b999...","signal":"limit.exceeded","score":15,"action":"block","mode":"observe","limit":"route"}
    ```
 
-   `"action":"block"` with `"mode":"observe"` means that `enforce` would have blocked this request.
-4. If the same route shows up for many different `actorHash` values, its limit is probably too low. If only a few values show up, look closer: it may be abuse, or many people behind one IP address.
-5. Add `ipLimit` and do the same.
+   `"action":"block"` with `"mode":"observe"` means that `enforce` would have blocked this request. `limit` says which limit was passed: `"route"`, or `"ip"` for `ipLimit`. A request over both logs two incidents.
+4. Start with `"limit":"ip"`. `actorHash` is then the hash of the IP address, and `route` is only the request that went over. Many different values mean that `ipLimit` is probably too low. A few values may be abuse, or many people behind one address.
+5. Then look at `"limit":"route"`, where `actorHash` is the user, or the IP address of an anonymous caller. If the same route shows up for many different values, its limit is probably too low.
 6. Switch to `mode: "enforce"`.
 
 Do not forget the last step: in `observe` mode nothing slows down a brute force attack. Reading the mode from an environment variable lets you switch without a new build.

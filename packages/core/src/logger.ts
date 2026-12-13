@@ -115,6 +115,9 @@ function incidentRecord(event: Extract<LogEvent, { type: "incident" }>): Record<
     action: event.action,
     mode: event.mode,
   };
+  if (event.limit !== undefined) {
+    record.limit = event.limit;
+  }
   if (event.issues !== undefined) {
     record.issueCount = event.issueCount ?? event.issues.length;
     record.issues = event.issues
