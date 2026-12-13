@@ -47,7 +47,7 @@ A number that is too high has the same effect. One that is too low puts all clie
 | --- | --- | --- |
 | `who` | Yes | `"public"`, or a function that receives `{ user, input }` and returns `true` to let the request through. May be async |
 | `input` | With path parameters | `{ params, query, body }`, each a Zod schema. Data without a schema is refused |
-| `limit` | No | `{ max, per }` for this route, per user, or per IP address for anonymous callers |
+| `limit` | No | `{ max, per }` for this route, per user, or per IP address for anonymous callers. On a login route, [set `ipLimit` too](limits.md#rate-limits) |
 
 ### Schemas
 

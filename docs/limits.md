@@ -19,6 +19,7 @@ What Egide 0.1 does not do, or does in a way that may surprise you. The limits o
 ## Rate limits
 
 - A route without `limit` is only covered by `ipLimit`, and by nothing if you did not set it.
+- On a public route such as a login or a password reset, a route limit counts a signed-in caller per account, not per IP address. Someone with eight accounts gets eight times the limit to guess passwords. Set `ipLimit` as well, which counts every request of an IP address.
 - Windows are fixed. With `max: 60, per: "1m"`, a client can send 60 requests at the end of a window and 60 at the start of the next.
 - IPv6 addresses count by /64 block. A customer with a larger block, such as a /56, can use 256 separate limits.
 - People behind one company or mobile network may share an IP address. Keep `ipLimit` high and use route limits, which count per user once identified.
