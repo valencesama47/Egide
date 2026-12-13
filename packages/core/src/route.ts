@@ -169,7 +169,7 @@ function parseRules(value: unknown, routeId: string): { input: unknown; who: unk
     throw new Error(`egide: ${routeId}: unknown rule "${unknownKey}", expected input, who or limit`);
   }
   const { input, who, limit } = value;
-  // R04: TypeScript reports a missing who at compile time; this covers JavaScript callers.
+  // TypeScript reports a missing who at compile time; this covers JavaScript callers.
   if (who !== "public" && typeof who !== "function") {
     throw new Error(`egide: ${routeId}: who is required and must be "public" or a function`);
   }

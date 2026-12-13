@@ -293,7 +293,7 @@ describe("createPipeline", () => {
   });
 
   describe("order of checks", () => {
-    it("answers 401 to an anonymous caller on a private route without reading the body (R07)", async () => {
+    it("answers 401 to an anonymous caller on a private route without reading the body", async () => {
       const { run, events, store } = setup();
       const req = request(createAccount(), { body: { kind: "json", value: { label: 1, isAdmin: true } } });
 
@@ -427,7 +427,7 @@ describe("createPipeline", () => {
   });
 
   describe("who", () => {
-    it("answers the canonical 404, byte for byte, when who refuses (R01)", async () => {
+    it("answers the canonical 404, byte for byte, when who refuses", async () => {
       const handler = vi.fn();
       const { run, events } = setup();
 
@@ -481,7 +481,7 @@ describe("createPipeline", () => {
         throw new Error("lookup failed");
       }],
       ["a rejection", (): Promise<unknown> => Promise.reject(new Error("lookup failed"))],
-    ])("answers 500 on %s, without calling the handler or signalling access.denied (N03)", async (_case, who) => {
+    ])("answers 500 on %s, without calling the handler or signalling access.denied", async (_case, who) => {
       const handler = vi.fn();
       const { run, events } = setup();
 
@@ -494,7 +494,7 @@ describe("createPipeline", () => {
       ]);
     });
 
-    it("still answers 404 in observe mode (R05)", async () => {
+    it("still answers 404 in observe mode", async () => {
       const handler = vi.fn();
       const { run, events } = setup({ mode: "observe" });
 
@@ -507,7 +507,7 @@ describe("createPipeline", () => {
   });
 
   describe("input", () => {
-    it("refuses an undeclared body field with 400 and an input.invalid incident (R02)", async () => {
+    it("refuses an undeclared body field with 400 and an input.invalid incident", async () => {
       const handler = vi.fn();
       const { run, events } = setup();
 
@@ -643,7 +643,7 @@ describe("createPipeline", () => {
       ]);
     });
 
-    it("still refuses invalid input in observe mode (R05)", async () => {
+    it("still refuses invalid input in observe mode", async () => {
       const { run } = setup({ mode: "observe" });
 
       const outcome = await run(request(createAccount(), { token: "alice", body: { kind: "json", value: { isAdmin: true } } }));
@@ -669,7 +669,7 @@ describe("createPipeline", () => {
   });
 
   describe("rate limits", () => {
-    it("answers 429 with Retry-After to the 6th request with a limit of 5 (R03)", async () => {
+    it("answers 429 with Retry-After to the 6th request with a limit of 5", async () => {
       vi.useFakeTimers({ now: NOW });
       const { run, events } = setup();
       const compiled = route({ limit: { max: 5, per: "1m" } });
@@ -699,7 +699,7 @@ describe("createPipeline", () => {
       ]);
     });
 
-    it("logs but does not block in observe mode (R03)", async () => {
+    it("logs but does not block in observe mode", async () => {
       const handler = vi.fn(() => "ok");
       const { run, events } = setup({ mode: "observe" });
       const compiled = route({ limit: { max: 5, per: "1m" }, handler });
@@ -762,7 +762,7 @@ describe("createPipeline", () => {
       expect(other.status).toBe(200);
     });
 
-    it("keys the limit on the socket IP when X-Forwarded-For is forged and trustProxy is false (R08)", async () => {
+    it("keys the limit on the socket IP when X-Forwarded-For is forged and trustProxy is false", async () => {
       const { run } = setup({ ipLimit: { max: 5, per: "1m" } });
       const compiled = route({ pattern: "/health", who: "public", handler: () => "ok" });
 
@@ -891,7 +891,7 @@ describe("createPipeline", () => {
       return promise;
     }
 
-    it("skips limits and scores but still enforces validation and who (R14 shape)", async () => {
+    it("skips limits and scores but still enforces validation and who", async () => {
       vi.useFakeTimers({ now: NOW });
       const { run, events } = setup({ store: hangingStore(), ipLimit: { max: 1, per: "1m" } });
       const limited = route({ limit: { max: 1, per: "1m" } });
@@ -922,7 +922,7 @@ describe("createPipeline", () => {
   });
 
   describe("logging", () => {
-    it("never writes input values, keys, headers or Zod messages to the default log (N04)", async () => {
+    it("never writes input values, keys, headers or Zod messages to the default log", async () => {
       const lines: string[] = [];
       const { run } = setup({ log: createJsonLogger((line) => lines.push(line)), ipLimit: { max: 3, per: "1m" } });
       const body = z.strictObject({ password: z.string().min(12), label: z.string() });

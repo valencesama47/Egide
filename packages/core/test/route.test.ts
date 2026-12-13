@@ -134,13 +134,13 @@ describe("defineRoute", () => {
       ["true", true],
       ["another string", "Public"],
       ["an object", { public: true }],
-    ])("refuses who when it is %s (R04)", (_name, value) => {
+    ])("refuses who when it is %s", (_name, value) => {
       expect(() => defineRoute(route({ rules: { input: { params }, who: value } }))).toThrow(
         'egide: GET /accounts/:id: who is required and must be "public" or a function',
       );
     });
 
-    it("refuses a route without a who key (R04)", () => {
+    it("refuses a route without a who key", () => {
       expect(() => defineRoute(route({ rules: { input: { params } } }))).toThrow(
         'egide: GET /accounts/:id: who is required and must be "public" or a function',
       );

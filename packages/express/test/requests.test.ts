@@ -25,7 +25,7 @@ function signals(events: LogEvent[]): string[] {
   return events.map((event) => (event.type === "incident" ? event.signal : event.type));
 }
 
-describe("refusals look like unknown routes (R01)", () => {
+describe("refusals look like unknown routes", () => {
   async function startAccounts(mode: "enforce" | "observe" = "enforce"): Promise<Running & { handler: () => unknown }> {
     const { egide } = setup({ mode });
     const handler = vi.fn(() => ({ balance: 10 }));
@@ -103,7 +103,7 @@ describe("refusals look like unknown routes (R01)", () => {
     expect(withoutDate(response)).toBe(withoutDate(unknown));
   });
 
-  it("still refuses in observe mode (R05)", async () => {
+  it("still refuses in observe mode", async () => {
     const { url, handler } = await startAccounts("observe");
 
     const response = await fetch(`${url}/accounts/a1`, { headers: BOB });
@@ -124,7 +124,7 @@ describe("refusals look like unknown routes (R01)", () => {
 });
 
 describe("input", () => {
-  it("refuses an undeclared body field (R02)", async () => {
+  it("refuses an undeclared body field", async () => {
     const { egide, events } = setup();
     const handler = vi.fn();
     egide.guard().post("/users", { input: { body: z.strictObject({ name: z.string() }) }, who: () => true }, handler);
@@ -191,7 +191,7 @@ describe("limits", () => {
     return statuses;
   }
 
-  it("blocks the sixth request in enforce mode (R03)", async () => {
+  it("blocks the sixth request in enforce mode", async () => {
     const { egide, events } = limited({});
     const { url } = await start(egide);
 
@@ -205,7 +205,7 @@ describe("limits", () => {
     expect(signals(events)).toEqual(["limit.exceeded"]);
   });
 
-  it("only logs the sixth request in observe mode (R03)", async () => {
+  it("only logs the sixth request in observe mode", async () => {
     const { egide, events } = limited({ mode: "observe" });
     const { url } = await start(egide);
 
@@ -215,7 +215,7 @@ describe("limits", () => {
 
   const forged = (index: number): Record<string, string> => ({ "x-forwarded-for": `198.51.100.${String(index)}` });
 
-  it("limits the socket address when X-Forwarded-For is forged without a trusted proxy (R08)", async () => {
+  it("limits the socket address when X-Forwarded-For is forged without a trusted proxy", async () => {
     const { egide } = limited({});
     const { url } = await start(egide);
 
@@ -230,7 +230,7 @@ describe("limits", () => {
   });
 });
 
-describe("unidentified callers (R07)", () => {
+describe("unidentified callers", () => {
   it("get a 401 before the body is read, and the connection is closed", async () => {
     const { egide, events } = setup();
     const handler = vi.fn();

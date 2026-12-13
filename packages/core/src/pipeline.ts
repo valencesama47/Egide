@@ -200,7 +200,7 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
     return { ok: false, outcome: errorOutcome("invalid_input") };
   }
 
-  // Only exactly true lets the request through (F04); a throw is a 500 and never reaches the handler (N03).
+  // Only exactly true lets the request through; a throw is a 500 and never reaches the handler.
   async function checkWho(ctx: RequestContext<R, U>, caller: Caller<U>, input: RouteInput): Promise<Outcome | undefined> {
     if (caller.isPublic) {
       return undefined;
