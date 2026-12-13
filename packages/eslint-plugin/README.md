@@ -2,7 +2,7 @@
 
 ESLint plugin for [Egide](https://github.com/valencesama47/Egide). Its rule shows in the editor which Express routes `egide.install(app)` would refuse at startup.
 
-Pre-release: the API may still change before 0.1.
+Until 1.0, a minor version may change the API.
 
 Requires Node.js 24 or later and ESLint 10 as a peer dependency. TypeScript files need the parser of `typescript-eslint`, without type information.
 
