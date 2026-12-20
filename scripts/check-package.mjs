@@ -1,6 +1,6 @@
 // Publish-time invariants for every non-private package under packages/.
 // Run with `pnpm check:package`; exits 1 and lists every problem found.
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -347,6 +347,8 @@ function main() {
   }
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// import.meta.url is the real path of the module, while argv[1] keeps any symlink in the path given
+// to node, such as /var/folders on macOS, which links to /private/var/folders.
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main();
 }
