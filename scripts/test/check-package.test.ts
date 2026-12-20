@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -328,6 +328,20 @@ describe("check-package CLI", () => {
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "root", private: true }));
 
     const result = spawnSync(process.execPath, [join(dir, "scripts", "check-package.mjs")], { encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("package.json (root): repository.url is required");
+  });
+
+  it("runs when started through a symlinked directory", () => {
+    dir = mkdtempSync(join(tmpdir(), "check-package-cli-"));
+    const real = join(dir, "real");
+    mkdirSync(join(real, "scripts"), { recursive: true });
+    mkdirSync(join(real, "packages"));
+    copyFileSync(new URL("../check-package.mjs", import.meta.url), join(real, "scripts", "check-package.mjs"));
+    writeFileSync(join(real, "package.json"), JSON.stringify({ name: "root", private: true }));
+    symlinkSync(real, join(dir, "link"), "dir");
+
+    const result = spawnSync(process.execPath, [join(dir, "link", "scripts", "check-package.mjs")], { encoding: "utf8" });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("package.json (root): repository.url is required");
   });

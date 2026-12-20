@@ -1,5 +1,8 @@
 import { defineConfig } from "vitest/config";
 
+// Coverage required in every published package, in percent.
+const MINIMUM = { statements: 90, branches: 90, functions: 90, lines: 90 };
+
 export default defineConfig({
   test: {
     projects: [
@@ -55,12 +58,9 @@ export default defineConfig({
       provider: "v8",
       include: ["packages/*/src/**/*.ts"],
       thresholds: {
-        "packages/core/src/**": {
-          statements: 90,
-          branches: 90,
-          functions: 90,
-          lines: 90,
-        },
+        "packages/core/src/**": MINIMUM,
+        "packages/express/src/**": MINIMUM,
+        "packages/eslint-plugin/src/**": MINIMUM,
       },
     },
   },

@@ -21,7 +21,7 @@ Build before linting or testing: typed lint and the `@egide-js/express` tests re
 | `pnpm clean` | Removes build outputs and build info files |
 | `pnpm typecheck` | Type-checks sources, tests, examples and scripts |
 | `pnpm lint` | ESLint with typed rules, no warning allowed |
-| `pnpm test` | Vitest with coverage (90% minimum on `@egide-js/core`) and type tests (`*.test-d.ts`) |
+| `pnpm test` | Vitest with coverage (90% minimum in every published package) and type tests (`*.test-d.ts`) |
 | `pnpm bench` | Measures what Egide adds to a request and fails above 5 ms at the 95th percentile. Needs a build |
 | `pnpm check:package` | Checks the publish rules of every package (see below) |
 | `pnpm changeset` | Adds a changeset for your change |
