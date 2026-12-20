@@ -27,7 +27,7 @@ What Egide 0.1 does not do, or does in a way that may surprise you. The limits o
 
 ## `MemoryStore`
 
-- Counters live in the memory of one process. With four processes, a limit of 5 lets up to 20 requests through. A Redis store is planned for 0.4.
+- Counters live in the memory of one process. With four processes, a limit of 5 lets up to 20 requests through. A Redis store is planned for 0.3, see the [roadmap](roadmap.md).
 - A restart resets every counter and score.
 - When it is full, it drops the counters that have gone longest without a request, so their limits start again from zero.
 

@@ -412,7 +412,7 @@ describe("createPipeline", () => {
       },
     );
 
-    it("does not read the score before 0.2, nor isolation for anonymous callers", async () => {
+    it("does not read the score yet, nor isolation for anonymous callers", async () => {
       const store = new MemoryStore();
       const getScore = vi.spyOn(store, "getScore");
       const isIsolated = vi.spyOn(store, "isIsolated");

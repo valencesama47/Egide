@@ -65,7 +65,7 @@ interface RequestContext<R, U extends Actor> {
   ipHash: string | undefined;
 }
 
-// Default points. They become configurable with the 0.2 `risk` option.
+// Default points. They become configurable when graduated responses ship (see docs/roadmap.md).
 const POINTS: Readonly<Record<ScoredSignal, number>> = {
   "input.invalid": 5,
   "limit.exceeded": 15,
@@ -131,7 +131,7 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
   // In 0.1 nothing calls isolate(), but an isolation written by a later version sharing the
   // store is still honored. Only identified actors are ever isolated. Observe mode skips the check:
   // it never blocks an isolated actor, and the incident is logged once, when the isolation would be
-  // decided, not on every request after. The score is not read before 0.2, which acts on it.
+  // decided, not on every request after. The score is not read until graduated responses ship.
   async function identifyActor(ctx: RequestContext<R, U>): Promise<Outcome | undefined> {
     try {
       const user = await identify(ctx.request.native);
