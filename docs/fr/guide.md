@@ -142,6 +142,14 @@ Le serveur refuse de démarrer et l'erreur cite `GET /debug`. Le plugin ESLint s
 - **Réponses** : Egide envoie tel quel ce que renvoie le handler. Choisissez les champs à renvoyer, surtout s'ils viennent d'une base de données.
 - **Authentification** : elle reste à votre charge, dans `identify`.
 
+## Dans une application existante
+
+- Passez les routes dans un guard un groupe à la fois. `install()` refuse les autres tant que vous ne les listez pas dans `allowUnguarded` ou ne les marquez pas avec `egide.unguarded()`, voir [Routes outside Egide](../../packages/express/README.md#routes-outside-egide) (en anglais).
+- Remplacez un `express.json()` global par un `express.json()` sur chaque route qui en a encore besoin. Egide lit lui-même les corps JSON, et `install()` refuse un parseur qui passe avant une route protégée.
+- Retirez votre handler 404 final. Monté avant `install()`, il répondrait à la place des routes protégées, et Egide ajoute le sien.
+- Montez `cors()`, `helmet()` et les autres middlewares avant `install()`. Sans `cors()`, les requêtes OPTIONS des navigateurs reçoivent la même 404 qu'une route inconnue.
+- Commencez en [`mode: "observe"`](../observe-mode.md) pour choisir vos limites de débit.
+
 ## Pour aller plus loin
 
 En anglais :

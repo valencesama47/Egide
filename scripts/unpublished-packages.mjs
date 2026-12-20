@@ -2,6 +2,7 @@
 // not on the npm registry yet, one per line. Used by the release workflow both
 // to decide whether the release jobs run and to pick what the build job packs.
 import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readPublishedPackages } from "./check-package.mjs";
@@ -60,6 +61,8 @@ function main() {
   }
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// import.meta.url is the real path of the module, while argv[1] keeps any symlink in the path given
+// to node, such as /var/folders on macOS, which links to /private/var/folders.
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main();
 }
