@@ -14,7 +14,7 @@ Every route is declared through `guard`, with a schema for its input and a manda
 - a startup check that refuses to run when an Express route bypasses `guard`, plus an ESLint rule that flags it in the editor;
 - an `observe` mode that logs what limits would have blocked, without blocking.
 
-Later versions add a risk score with graduated responses and traps (0.2), a per-request data budget for Prisma (0.3), a Redis store and a CLI (0.4).
+What comes next, starting with less friction in 0.2 and a Redis store in 0.3, is in the [roadmap](docs/roadmap.md).
 
 In a local benchmark (`pnpm bench`: small JSON bodies, `MemoryStore`, one request at a time), the 95th percentile of response times grows by about 0.05 ms compared with plain Express. Your own `identify` and `who` come on top.
 
