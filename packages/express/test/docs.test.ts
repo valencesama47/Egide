@@ -15,7 +15,7 @@ const read = (url: URL): string => readFileSync(url, "utf8");
 it.each([
   ["getting-started.md", ["getting-started"]],
   ["fr/guide.md", ["getting-started"]],
-  ["configuration.md", ["secret", "log"]],
+  ["configuration.md", ["secret", "map-error", "log"]],
 ])("%s shows the examples that are type-checked in fixtures/", (page, names) => {
   const examples = [...read(new URL(page, DOCS)).matchAll(/^```ts\n(.*?)^```$/gms)].map((match) => match[1]);
   expect(examples).toEqual(names.map((name) => read(fixture(name))));

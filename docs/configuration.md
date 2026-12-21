@@ -17,6 +17,7 @@ An invalid value or an unknown option throws at startup.
 | `storeTimeoutMs` | No | `50` | Time that one request may spend waiting for the store, in milliseconds |
 | `retentionDays` | No | `30` | Longest time a score is kept. `MemoryStore` drops it earlier, once it has decayed to almost nothing |
 | `log` | No | JSON on stdout | Receives every event, see [Log events](#log-events) |
+| `mapError` | No | None | Turns an error thrown by a handler into a response, see [Errors from your own code](#errors-from-your-own-code) |
 
 Durations are written `"30s"`, `"1m"` or `"2h"`.
 
@@ -79,7 +80,39 @@ export const login = z.strictObject({
 | `notFound()` | The same 404 as an unknown route |
 | Any other value | 200, as JSON |
 
-Return `reply()` and `notFound()`, do not throw them: everything thrown gives a 500.
+Return `reply()` and `notFound()`, do not throw them: everything thrown gives a 500, unless `mapError` turns it into a response.
+
+### Errors from your own code
+
+When your services throw their own errors, such as "not found" or "email already taken", `mapError` turns them into responses in one place, instead of a `try`/`catch` in every handler:
+
+```ts
+import { notFound, reply, type Reply, type NotFound } from "@egide-js/core";
+
+export class NotFoundError extends Error {}
+export class ConflictError extends Error {
+  constructor(readonly code: "email_taken" | "already_member") {
+    super(code);
+  }
+}
+
+// Pass it to createEgide({ ..., mapError }).
+export function mapError(error: unknown): Reply | NotFound | undefined {
+  if (error instanceof NotFoundError) {
+    return notFound();
+  }
+  if (error instanceof ConflictError) {
+    return reply({ status: 409, body: { error: error.code } });
+  }
+  return undefined;
+}
+```
+
+- `mapError` only sees errors thrown by handlers. An error from `identify`, `who` or a schema always gives a 500, so that a refusal cannot be told apart from a missing record.
+- It returns `notFound()`, a `reply()` with a 4xx status other than 404, or `undefined` to keep the 500. Only `notFound()` gives a 404 identical to an unknown route, so a 404 `reply()` is refused.
+- Any other result gives a 500, and so does a throw or a promise: `mapError` is synchronous. The `internal.error` event then has `stage: "mapError"`, after the handler's own error.
+- A mapped error is not logged. A `mapError` that maps too widely, such as every `Error` to a 400, hides bugs: map your own error classes only.
+- Put in the body only what the client may see. `error.message` may quote user data.
 
 ## Responses sent by Egide
 
@@ -93,7 +126,7 @@ Checks run in this order, and the first one that fails answers:
 | `input`, body size and content type | 400 `{"error":"invalid_input"}` |
 | `who` | 404 `{"error":"not_found"}` |
 
-An error thrown by `identify`, `who`, the handler or a schema (in a `.refine()`, for example) gives a 500 `{"error":"internal"}`, and so does a result that JSON cannot represent. The details only go to `log`.
+An error thrown by `identify`, `who`, the handler or a schema (in a `.refine()`, for example) gives a 500 `{"error":"internal"}`, and so does a result that JSON cannot represent. The details only go to `log`. Only handler errors can be mapped, with `mapError`.
 
 ## Log events
 
