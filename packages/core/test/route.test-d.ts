@@ -90,6 +90,13 @@ describe("GuardMethod", () => {
     });
   });
 
+  test("gives a non-null user on a route open to any identified user", () => {
+    get("/", { who: "identified" }, ({ user }) => {
+      expectTypeOf(user).toEqualTypeOf<User>();
+      return user.id;
+    });
+  });
+
   test("types input inside who when input is declared after who", () => {
     get(
       "/:id",
@@ -139,6 +146,20 @@ describe("GuardMethod", () => {
     });
   });
 
+  test("gives a nullable user when who may be public or identified at runtime", () => {
+    const open = Math.random() > 0.5;
+    get("/", { who: open ? "public" : "identified" }, ({ user }) => {
+      expectTypeOf(user).toEqualTypeOf<User | null>();
+    });
+  });
+
+  test("gives a non-null user when who may be identified or a function at runtime", () => {
+    const open = Math.random() > 0.5;
+    get("/", { who: open ? "identified" : ({ user }) => user.role === "admin" }, ({ user }) => {
+      expectTypeOf(user).toEqualTypeOf<User>();
+    });
+  });
+
   test("gives a nullable user when who is typed as Who", () => {
     const who: Who<User, InferInput<undefined, undefined, undefined>> = "public";
     get("/", { who }, ({ user }) => {
@@ -163,8 +184,8 @@ describe("GuardMethod", () => {
     get("/", { who: () => "yes" }, () => undefined);
   });
 
-  test("refuses a who string other than public", () => {
-    // @ts-expect-error only "public" is accepted as a string
+  test("refuses a who string other than public or identified", () => {
+    // @ts-expect-error only "public" and "identified" are accepted as strings
     get("/", { who: "anyone" }, () => undefined);
   });
 

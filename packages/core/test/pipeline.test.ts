@@ -21,7 +21,7 @@ interface Native {
   token: string | undefined;
 }
 
-type Who = "public" | ((ctx: { user: User; input: RouteInput }) => unknown);
+type Who = "public" | "identified" | ((ctx: { user: User; input: RouteInput }) => unknown);
 
 const HASH_KEY = "0123456789abcdef0123456789abcdef";
 const NOW = Date.UTC(2026, 11, 12, 10, 0, 0);
@@ -304,6 +304,23 @@ describe("createPipeline", () => {
       expect(events).toEqual([]);
       expect(await store.getScore(ipHash, 600_000)).toBe(0);
     });
+
+    it.each(["enforce", "observe"] as const)(
+      "answers 401 to an anonymous caller on an identified route and 200 to any identified user in %s mode",
+      async (mode) => {
+        const handler = vi.fn(({ user }: { user: User | null }) => ({ id: user?.id }));
+        const { run, events } = setup({ mode });
+        const compiled = route({ pattern: "/me", who: "identified", handler });
+
+        expectError(await run(request(compiled)), 401, "unauthenticated");
+        expect(handler).not.toHaveBeenCalled();
+        const outcome = await run(request(compiled, { token: "bob" }));
+
+        expect(outcome.status).toBe(200);
+        expect(handler).toHaveBeenCalledTimes(1);
+        expect(events).toEqual([]);
+      },
+    );
 
     it("counts a request against the route limit before validating it", async () => {
       const { run } = setup();

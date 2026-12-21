@@ -40,7 +40,7 @@ guard.post(
   "/",
   {
     input: { body: z.strictObject({ text: z.string().max(500) }) },
-    who: () => true, // any identified user
+    who: "identified",
     limit: { max: 5, per: "1m" },
   },
   ({ user, input }) => {

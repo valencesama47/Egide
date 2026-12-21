@@ -5,7 +5,7 @@ What Egide 0.1 does not do, or does in a way that may surprise you. The limits o
 ## What stays your job
 
 - **Authentication.** Egide trusts what `identify` returns.
-- **The `who` rules.** Egide makes sure that each route has one, not that it is right. `who: () => true` lets in every identified user.
+- **The `who` rules.** Egide makes sure that each route has one, not that it is right. `who: "identified"` lets in every identified user, so a route that reads or changes one user's data needs a function that checks ownership.
 - **What the handler returns.** It is sent as is. If you return a database row with a `passwordHash` column, the client gets it. Pick the fields to send.
 - **Denial of service.** The limits slow down abuse, but each request still reaches Node.js. Keep a proxy or a CDN in front.
 - **Recursive schemas.** Some of them take Zod a time that doubles with each level of the input, so a body of a few hundred bytes can block the process. In a recursive schema, do not copy the value in `z.preprocess()`, and do not recurse on both sides of a `.pipe()` or a `z.intersection()`. Egide refuses recursive `zod/mini` schemas at startup for the same reason, but does not detect the other cases.

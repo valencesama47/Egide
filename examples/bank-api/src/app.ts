@@ -39,7 +39,7 @@ export function createApp({ bank, customers, ...options }: AppOptions): Express 
 
   const accounts = egide.guard({ prefix: "/accounts" });
 
-  accounts.get("/", { input: { query: page }, who: () => true }, ({ user, input }) => bank.accountsOf(user.id, input.query));
+  accounts.get("/", { input: { query: page }, who: "identified" }, ({ user, input }) => bank.accountsOf(user.id, input.query));
 
   accounts.get(
     "/:id",

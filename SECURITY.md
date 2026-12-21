@@ -16,7 +16,7 @@ You will get an acknowledgment within 7 days. Once the issue is confirmed, a fix
 
 Egide is security tooling, so a bypass of its guarantees counts as a vulnerability, for example:
 
-- a route that runs its handler although `who` did not return `true`;
+- a route that runs its handler although `who` did not return `true`, or for an anonymous caller when `who` is not `"public"`;
 - an input field that reaches the handler without being declared in the schema;
 - a denied request that can be told apart from an unknown route;
 - request bodies, tokens or passwords written to the logs;

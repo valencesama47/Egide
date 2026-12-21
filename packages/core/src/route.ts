@@ -5,8 +5,11 @@ import type { Actor } from "./types.js";
 
 export type WhoCheck<U, I> = (ctx: { user: U; input: I }) => boolean | Promise<boolean>;
 
-/** "public" lets anonymous callers in; a function must return exactly true for the request to go on. */
-export type Who<U, I> = "public" | WhoCheck<U, I>;
+/**
+ * "public" lets anonymous callers in, "identified" lets in any identified user and nothing more;
+ * a function must return exactly true for the request to go on.
+ */
+export type Who<U, I> = "public" | "identified" | WhoCheck<U, I>;
 
 export interface RouteRules<
   U extends Actor,
@@ -100,6 +103,9 @@ export type CompiledRoute<U extends Actor = Actor> = CompiledRouteBase<U> &
 
 const METHODS: ReadonlySet<string> = new Set<RouteMethod>(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const RULE_KEYS: ReadonlySet<string> = new Set(["input", "who", "limit"]);
+// "identified" compiles to a who that always agrees: requireUser in the pipeline has already
+// answered 401 to an anonymous caller by the time who runs.
+const allowIdentified = (): true => true;
 const SLOTS: readonly InputSlot[] = ["params", "query", "body"];
 
 /**
@@ -129,7 +135,14 @@ export function defineRoute<U extends Actor = Actor>(definition: RouteDefinition
   return Object.freeze(
     rules.who === "public"
       ? { ...base, isPublic: true as const, who: undefined }
-      : { ...base, isPublic: false as const, who: rules.who as (ctx: { user: U; input: RouteInput }) => unknown },
+      : {
+          ...base,
+          isPublic: false as const,
+          who:
+            rules.who === "identified"
+              ? allowIdentified
+              : (rules.who as (ctx: { user: U; input: RouteInput }) => unknown),
+        },
   );
 }
 
@@ -170,8 +183,8 @@ function parseRules(value: unknown, routeId: string): { input: unknown; who: unk
   }
   const { input, who, limit } = value;
   // TypeScript reports a missing who at compile time; this covers JavaScript callers.
-  if (who !== "public" && typeof who !== "function") {
-    throw new Error(`egide: ${routeId}: who is required and must be "public" or a function`);
+  if (who !== "public" && who !== "identified" && typeof who !== "function") {
+    throw new Error(`egide: ${routeId}: who is required and must be "public", "identified" or a function`);
   }
   return { input, who, limit };
 }

@@ -60,7 +60,7 @@ guard.post(
   "/",
   {
     input: { body: z.strictObject({ text: z.string().max(500) }) },
-    who: () => true, // any identified user
+    who: "identified",
     limit: { max: 5, per: "1m" },
   },
   ({ user, input }) => {
@@ -81,7 +81,7 @@ app.listen(Number(process.env.PORT ?? "3000"));
 Each route has three parts:
 
 1. **`input`**: a Zod schema for the path, the query and the body. A field that is not declared is refused.
-2. **`who`**: who may call the route. The handler runs only when it returns exactly `true`. It is mandatory; write `"public"` to let everybody in.
+2. **`who`**: who may call the route. The handler runs only when it returns exactly `true`. It is mandatory; write `"identified"` to let in any identified user, whatever the resource, or `"public"` to let everybody in.
 3. **The handler**: it receives the validated `input` and the `user`, and returns the response.
 
 ## 3. Start it
