@@ -92,7 +92,7 @@ const UNKNOWN_CLIENT = "unknown";
  */
 export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfig<R, U>): Pipeline<R, U> {
   const { options, identify, storeGuard, now, randomId } = parseConfig(config);
-  const { mode, hashKey, trustProxy, ipLimit } = options;
+  const { mode, hashKey, trustProxy, ipLimit, mapError } = options;
   const emit = createSafeLog(options.log);
   const warnLostError = createWarning("egide: internal.error event could not be built", "EGIDE_EVENT_FAILED");
   const scoreTtlMs = options.retentionDays * DAY_MS;
@@ -212,12 +212,42 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
   }
 
   async function runHandler(ctx: RequestContext<R, U>, user: U | null, input: RouteInput): Promise<Outcome> {
+    let result: unknown;
     try {
-      return toOutcome(await ctx.request.route.handler({ user, input }));
+      result = await ctx.request.route.handler({ user, input });
+    } catch (error) {
+      return mapHandlerError(ctx, error);
+    }
+    // Apart from the call above: a result Egide cannot send is a bug, which mapError must not see.
+    try {
+      return toOutcome(result);
     } catch (error) {
       logInternalError(ctx, "handler", error);
       return errorOutcome("internal");
     }
+  }
+
+  // Only handler errors are mapped: one from who or identify could then tell a refusal apart from a
+  // missing record. A mapped error is business flow and logs nothing; anything mapError cannot turn
+  // into a 4xx logs the handler error, then why the mapping failed.
+  function mapHandlerError(ctx: RequestContext<R, U>, error: unknown): Outcome {
+    if (mapError === undefined) {
+      logInternalError(ctx, "handler", error);
+      return errorOutcome("internal");
+    }
+    let mapped: Outcome | undefined;
+    try {
+      mapped = toMappedOutcome(mapError(error));
+    } catch (mapperError) {
+      logInternalError(ctx, "handler", error);
+      logInternalError(ctx, "mapError", mapperError);
+      return errorOutcome("internal");
+    }
+    if (mapped !== undefined) {
+      return mapped;
+    }
+    logInternalError(ctx, "handler", error);
+    return errorOutcome("internal");
   }
 
   async function report(
@@ -306,6 +336,44 @@ function toOutcome(result: unknown): Outcome {
   return branded.body === undefined
     ? emptyOutcome(branded.status, branded.headers)
     : jsonOutcome(branded.status, branded.body, branded.headers);
+}
+
+// Undefined keeps the 500. Throws for any other result that is not notFound() or a 4xx reply: a 404
+// must come from notFound() to stay identical to an unknown route, and a 2xx or 5xx would hide the
+// failure. A promise means an async mapper; its rejection is caught so it cannot crash the process.
+function toMappedOutcome(mapped: unknown): Outcome | undefined {
+  if (mapped === undefined) {
+    return undefined;
+  }
+  if (isThenable(mapped)) {
+    mapped.then(undefined, () => undefined);
+    throw new Error("egide: mapError must be synchronous");
+  }
+  let outcome: Outcome | undefined;
+  try {
+    const branded = readReply(mapped);
+    if (branded?.kind === "notFound") {
+      return errorOutcome("not_found");
+    }
+    if (branded !== undefined && branded.status >= 400 && branded.status <= 499 && branded.status !== 404) {
+      outcome = toOutcome(branded);
+    }
+  } catch (cause) {
+    // readReply and toOutcome speak of the handler; the event must point at mapError.
+    throw new Error("egide: mapError returned an invalid reply", { cause });
+  }
+  if (outcome === undefined) {
+    throw new Error("egide: mapError must return notFound(), a reply with a 4xx status other than 404, or undefined");
+  }
+  return outcome;
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    (typeof value === "object" || typeof value === "function") &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === "function"
+  );
 }
 
 // identify may come from JavaScript, and a user without a string id would hash as "undefined" and

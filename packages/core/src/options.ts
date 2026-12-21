@@ -1,6 +1,7 @@
 import { parseDuration } from "./duration.js";
 import { parseTrustProxy, type ProxyTrust, type TrustProxy } from "./ip.js";
 import { createJsonLogger, type LogWriter } from "./logger.js";
+import type { NotFound, Reply } from "./reply.js";
 import { parseStore } from "./store/store-shape.js";
 import type { Duration, Mode, Store } from "./types.js";
 
@@ -13,6 +14,12 @@ export interface ResolvedRateLimit {
   max: number;
   windowMs: number;
 }
+
+/**
+ * Turns an error thrown by a handler into a response: notFound(), a reply() with a 4xx status other
+ * than 404, or undefined to keep the 500. Synchronous.
+ */
+export type MapError = (error: unknown) => Reply | NotFound | undefined;
 
 /** Options shared by every adapter. Adapters extend this interface with their framework-specific options. */
 export interface CoreOptions {
@@ -29,6 +36,8 @@ export interface CoreOptions {
   bodyLimit?: number;
   /** Receives every event. Default: one JSON line per event on stdout. */
   log?: LogWriter;
+  /** Only sees errors thrown by handlers, never by identify, who or a schema. */
+  mapError?: MapError;
 }
 
 export interface ResolvedCoreOptions {
@@ -41,6 +50,7 @@ export interface ResolvedCoreOptions {
   ipLimit: ResolvedRateLimit | undefined;
   bodyLimit: number;
   log: LogWriter;
+  mapError: MapError | undefined;
 }
 
 // A record rather than a list, so that an option added to CoreOptions cannot be forgotten here.
@@ -54,6 +64,7 @@ const CORE_OPTIONS: Readonly<Record<keyof CoreOptions, true>> = {
   ipLimit: true,
   bodyLimit: true,
   log: true,
+  mapError: true,
 };
 
 const MIN_HASH_KEY_BYTES = 32;
@@ -108,6 +119,7 @@ export function resolveCoreOptions(options: CoreOptions, adapterOptions: readonl
     ipLimit: input.ipLimit === undefined ? undefined : resolveRateLimit(input.ipLimit, "ipLimit"),
     bodyLimit: parseOptionalPositiveInteger(input.bodyLimit, "bodyLimit", DEFAULTS.bodyLimit, MAX_BODY_LIMIT),
     log: parseLog(input.log),
+    mapError: parseMapError(input.mapError),
   };
 }
 
@@ -159,6 +171,13 @@ function parseLog(value: unknown): LogWriter {
     throw new Error("egide: log must be a function");
   }
   return value as LogWriter;
+}
+
+function parseMapError(value: unknown): MapError | undefined {
+  if (value !== undefined && typeof value !== "function") {
+    throw new Error("egide: mapError must be a function");
+  }
+  return value as MapError | undefined;
 }
 
 function parseOptionalPositiveInteger(value: unknown, name: string, fallback: number, max?: number): number {

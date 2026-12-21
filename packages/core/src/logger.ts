@@ -29,7 +29,7 @@ export type LogEvent =
    */
   | { type: "egide.unguarded_route"; at: string; route: string }
   | { type: "egide.body_already_parsed"; at: string; route: string }
-  | { type: "internal.error"; at: string; route: string; stage: "identify" | "input" | "who" | "handler" | "pipeline"; error: unknown }
+  | { type: "internal.error"; at: string; route: string; stage: "identify" | "input" | "who" | "handler" | "mapError" | "pipeline"; error: unknown }
   /** An error raised outside guarded routes, such as in a middleware of the app. No route pattern is known there. */
   | { type: "app.error"; at: string; error: unknown };
 

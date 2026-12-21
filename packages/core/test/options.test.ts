@@ -80,7 +80,7 @@ describe("resolveCoreOptions", () => {
     ["ipLimits", undefined],
   ])("refuses the unknown option %s", (key, value) => {
     expect(() => resolveCoreOptions(withOption(key, value))).toThrow(
-      `egide: unknown option "${key}", expected one of mode, store, hashKey, trustProxy, storeTimeoutMs, retentionDays, ipLimit, bodyLimit, log`,
+      `egide: unknown option "${key}", expected one of mode, store, hashKey, trustProxy, storeTimeoutMs, retentionDays, ipLimit, bodyLimit, log, mapError`,
     );
   });
 
@@ -179,6 +179,15 @@ describe("resolveCoreOptions", () => {
 
   it("refuses a log that is not a function", () => {
     expect(() => resolveCoreOptions(withOption("log", "stdout"))).toThrow("egide: log must be a function");
+  });
+
+  it("keeps mapError, and refuses one that is not a function", () => {
+    const mapError = (): undefined => undefined;
+    expect(resolveCoreOptions(withOption("mapError", mapError)).mapError).toBe(mapError);
+    expect(resolveCoreOptions(valid).mapError).toBeUndefined();
+    expect(() => resolveCoreOptions(withOption("mapError", { 409: "conflict" }))).toThrow(
+      "egide: mapError must be a function",
+    );
   });
 });
 

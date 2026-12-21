@@ -121,6 +121,20 @@ describe("refusals look like unknown routes", () => {
 
     expect(withoutDate(await send(port, ["GET /a HTTP/1.1"]))).toBe(withoutDate(unknown));
   });
+
+  it("answers an error that mapError turns into notFound() with the same bytes", async () => {
+    class Missing extends Error {}
+    const { egide, events } = setup({ mapError: (error) => (error instanceof Missing ? notFound() : undefined) });
+    egide.guard().get("/a", { who: "public" }, () => {
+      throw new Missing();
+    });
+    const { port } = await start(egide);
+
+    const unknown = await send(port, ["GET /nowhere HTTP/1.1"]);
+
+    expect(withoutDate(await send(port, ["GET /a HTTP/1.1"]))).toBe(withoutDate(unknown));
+    expect(events).toEqual([]);
+  });
 });
 
 describe("input", () => {

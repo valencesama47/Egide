@@ -3,7 +3,7 @@ import { z } from "zod";
 import { hashActor, hashIp } from "../src/hash.js";
 import type { BodyResult } from "../src/input.js";
 import { createJsonLogger, type LogEvent } from "../src/logger.js";
-import { resolveCoreOptions, type RateLimit } from "../src/options.js";
+import { resolveCoreOptions, type MapError, type RateLimit } from "../src/options.js";
 import { notFoundOutcome, type Outcome } from "../src/outcome.js";
 import { createPipeline, type PipelineConfig, type PipelineRequest } from "../src/pipeline.js";
 import { notFound, reply } from "../src/reply.js";
@@ -107,6 +107,7 @@ interface SetupInit {
   store?: Store;
   identify?: (req: Native) => unknown;
   log?: (event: LogEvent) => unknown;
+  mapError?: MapError;
   now?: () => number;
   randomId?: () => string;
 }
@@ -121,6 +122,7 @@ function setup(init: SetupInit = {}): Setup {
     trustProxy: init.trustProxy ?? false,
     log: init.log ?? ((event: LogEvent) => events.push(event)),
     ...(init.ipLimit === undefined ? {} : { ipLimit: init.ipLimit }),
+    ...(init.mapError === undefined ? {} : { mapError: init.mapError }),
   });
   const storeGuard = createStoreGuard(options.store, {
     timeoutMs: options.storeTimeoutMs,
@@ -289,6 +291,173 @@ describe("createPipeline", () => {
       expect(events).toEqual([
         { type: "internal.error", at: AT, route: "GET /accounts/:id", stage: "handler", error: expect.any(Error) as Error },
       ]);
+    });
+  });
+
+  describe("mapError", () => {
+    class Conflict extends Error {}
+    class Missing extends Error {}
+    const mapError = vi.fn((error: unknown) => {
+      if (error instanceof Conflict) {
+        return reply({ status: 409, body: { error: "conflict" } });
+      }
+      return error instanceof Missing ? notFound() : undefined;
+    });
+    const throwing = (error: unknown) => (): never => {
+      throw error;
+    };
+    const handlerEvent = { type: "internal.error", at: AT, route: "GET /accounts/:id", stage: "handler", error: expect.any(Error) as Error };
+
+    afterEach(() => {
+      mapError.mockClear();
+    });
+
+    it("answers the reply that mapError returns and logs nothing", async () => {
+      const { run, events } = setup({ mapError });
+      const error = new Conflict("taken");
+
+      const outcome = await run(request(route({ handler: throwing(error) }), { token: "alice" }));
+
+      expectError(outcome, 409, "conflict");
+      expect(mapError).toHaveBeenCalledWith(error);
+      expect(events).toEqual([]);
+    });
+
+    it("maps the rejection of an async handler", async () => {
+      const { run, events } = setup({ mapError });
+
+      const outcome = await run(request(route({ handler: () => Promise.reject(new Conflict()) }), { token: "alice" }));
+
+      expectError(outcome, 409, "conflict");
+      expect(events).toEqual([]);
+    });
+
+    it("answers the canonical 404, byte for byte, for notFound()", async () => {
+      const { run, events } = setup({ mapError });
+
+      const outcome = await run(request(route({ handler: throwing(new Missing()) }), { token: "alice" }));
+
+      const canonical = notFoundOutcome();
+      expect(outcome).toEqual(canonical);
+      expect(outcome.body?.equals(canonical.body ?? Buffer.alloc(0))).toBe(true);
+      expect(events).toEqual([]);
+    });
+
+    it("answers 500 and logs the handler error when mapError returns undefined", async () => {
+      const { run, events } = setup({ mapError });
+
+      const outcome = await run(request(route({ handler: throwing(new TypeError("boom")) }), { token: "alice" }));
+
+      expectError(outcome, 500, "internal");
+      expect(events).toEqual([handlerEvent]);
+    });
+
+    it.each([
+      ["a 200 reply", (): unknown => reply({ status: 200, body: { ok: true } })],
+      ["a 404 reply", (): unknown => reply({ status: 404, body: { error: "missing" } })],
+      ["a 500 reply", (): unknown => reply({ status: 500 })],
+      ["a plain object", (): unknown => ({ status: 409 })],
+      ["a string", (): unknown => "conflict"],
+      ["an invalid reply", (): unknown => ({ [Symbol.for("egide.reply")]: true, kind: "reply", status: 99, headers: {} })],
+    ])("answers 500 and logs both errors when mapError returns %s", async (_case, mapper) => {
+      const { run, events } = setup({ mapError: mapper as MapError });
+
+      const outcome = await run(request(route({ handler: throwing(new Conflict()) }), { token: "alice" }));
+
+      expectError(outcome, 500, "internal");
+      expect(events).toEqual([
+        handlerEvent,
+        { type: "internal.error", at: AT, route: "GET /accounts/:id", stage: "mapError", error: expect.any(Error) as Error },
+      ]);
+    });
+
+    it("answers 500 and logs both errors when mapError throws", async () => {
+      const failure = new RangeError("mapper bug");
+      const { run, events } = setup({ mapError: throwing(failure) });
+
+      const outcome = await run(request(route({ handler: throwing(new Conflict()) }), { token: "alice" }));
+
+      expectError(outcome, 500, "internal");
+      expect(events).toEqual([
+        handlerEvent,
+        { type: "internal.error", at: AT, route: "GET /accounts/:id", stage: "mapError", error: failure },
+      ]);
+    });
+
+    it.each([
+      ["resolves", (): Promise<unknown> => Promise.resolve(reply({ status: 409 }))],
+      ["rejects", (): Promise<unknown> => Promise.reject(new Error("async mapper"))],
+    ])("answers 500 to an async mapError that %s, without an unhandled rejection", async (_case, mapper) => {
+      const { run, events } = setup({ mapError: mapper as unknown as MapError });
+
+      const outcome = await run(request(route({ handler: throwing(new Conflict()) }), { token: "alice" }));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expectError(outcome, 500, "internal");
+      expect(events).toEqual([
+        handlerEvent,
+        expect.objectContaining({ stage: "mapError", error: expect.objectContaining({ message: "egide: mapError must be synchronous" }) as Error }),
+      ]);
+    });
+
+    it.each([
+      ["a BigInt", (): unknown => ({ amount: 10n })],
+      ["an invalid reply", (): unknown => ({ [Symbol.for("egide.reply")]: true, kind: "reply", status: 99, headers: {} })],
+    ])("never maps the error of a result Egide cannot send, such as %s", async (_case, handler) => {
+      const mapAll = vi.fn(() => reply({ status: 400, body: { error: "bad" } }));
+      const { run, events } = setup({ mapError: mapAll });
+
+      const outcome = await run(request(route({ handler }), { token: "alice" }));
+
+      expectError(outcome, 500, "internal");
+      expect(mapAll).not.toHaveBeenCalled();
+      expect(events).toEqual([handlerEvent]);
+    });
+
+    it.each([
+      ["notFound()", (): unknown => notFound(), 404],
+      ["a 409 reply", (): unknown => reply({ status: 409 }), 409],
+      ["a value", (): unknown => ({ id: "a1" }), 200],
+    ])("does not call mapError when the handler returns %s", async (_case, handler, status) => {
+      const { run } = setup({ mapError });
+
+      expect((await run(request(route({ handler }), { token: "alice" }))).status).toBe(status);
+      expect(mapError).not.toHaveBeenCalled();
+    });
+
+    it("points at mapError when it returns a reply that cannot be sent", async () => {
+      const { run, events } = setup({ mapError: () => reply({ status: 409, body: { amount: 10n } }) });
+
+      const outcome = await run(request(route({ handler: throwing(new Conflict()) }), { token: "alice" }));
+
+      expectError(outcome, 500, "internal");
+      expect(events).toEqual([
+        handlerEvent,
+        expect.objectContaining({ stage: "mapError", error: expect.objectContaining({ message: "egide: mapError returned an invalid reply" }) as Error }),
+      ]);
+    });
+
+    it("never maps an error thrown by who, identify or an input schema", async () => {
+      const throwingWho = route({ who: throwing(new Conflict()) });
+      const throwingSchema = route({
+        input: {
+          params: z.strictObject({
+            id: z.string().refine(() => {
+              throw new Conflict();
+            }),
+          }),
+        },
+      });
+
+      for (const [compiled, identify] of [
+        [throwingWho, undefined],
+        [throwingSchema, undefined],
+        [route(), throwing(new Conflict())],
+      ] as const) {
+        const { run } = setup({ mapError, ...(identify === undefined ? {} : { identify }) });
+        expectError(await run(request(compiled, { token: "alice" })), 500, "internal");
+      }
+      expect(mapError).not.toHaveBeenCalled();
     });
   });
 

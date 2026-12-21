@@ -132,7 +132,7 @@ Le serveur refuse de démarrer et l'erreur cite `GET /debug`. Le plugin ESLint s
 | Appel anonyme sur une route privée | 401 |
 | Données invalides ou non déclarées | 400 |
 | Accès refusé par `who` | 404, identique à celui d'une route inconnue |
-| Erreur dans votre code | 500, sans détail |
+| Erreur dans votre code | 500, sans détail, sauf si [`mapError`](../configuration.md#errors-from-your-own-code) (en anglais) la convertit |
 
 ## Avant la production
 
