@@ -50,7 +50,6 @@ const guard = egide.guard({ prefix: "/notes" });
 guard.get(
   "/:id",
   {
-    input: { params: z.strictObject({ id: z.string() }) },
     who: ({ user, input }) => notes.get(input.params.id)?.owner === user.id,
   },
   ({ input }) => notes.get(input.params.id) ?? notFound(),
@@ -80,7 +79,7 @@ app.listen(Number(process.env.PORT ?? "3000"));
 
 Each route has three parts:
 
-1. **`input`**: a Zod schema for the path, the query and the body. A field that is not declared is refused.
+1. **`input`**: a Zod schema for the query and the body, and for the path when its parameters need more than a string, such as `z.uuid()`. A field that is not declared is refused. Without a schema, each path parameter, such as `id` in `/:id`, is a string.
 2. **`who`**: who may call the route. The handler runs only when it returns exactly `true`. It is mandatory; write `"identified"` to let in any identified user, whatever the resource, or `"public"` to let everybody in.
 3. **The handler**: it receives the validated `input` and the `user`, and returns the response.
 

@@ -23,6 +23,7 @@ function validateBody(schema: InputSchema, value: unknown): InputCheck {
   return validateInput(
     { params: undefined, query: undefined, body: schema },
     { params: {}, query: {}, body: { kind: "json", value } },
+    [],
   );
 }
 
@@ -83,5 +84,66 @@ describe("validateInput on a recursive schema shared by union options", () => {
     expect(() => validateBody(asyncBody, { type: "b", root: { name: "reserved", children: [] } })).toThrow(
       "egide: an input schema holds an async check or transform",
     );
+  });
+});
+
+describe("validateInput on path parameters without a schema", () => {
+  const schemas = { params: undefined, query: undefined, body: undefined };
+  const check = (params: Record<string, unknown>): InputCheck =>
+    validateInput(schemas, { params, query: {}, body: { kind: "empty" } }, ["groupId", "id"]);
+
+  it("accepts the path parameters as strings, in a fresh object each time", () => {
+    const params = { groupId: "g1", id: "e1" };
+
+    const first = check(params);
+    const second = check(params);
+
+    expect(first).toEqual({ ok: true, input: { params: { groupId: "g1", id: "e1" }, query: {}, body: undefined } });
+    expect(first.ok && second.ok && first.input.params !== second.input.params && first.input.params !== params).toBe(true);
+  });
+
+  it.each([
+    ["a missing parameter", { groupId: "g1" }],
+    ["a parameter that is not a string", { groupId: "g1", id: 1 }],
+    ["an inherited parameter", Object.assign(Object.create({ id: "e1" }) as Record<string, unknown>, { groupId: "g1" })],
+  ])("refuses %s", (_case, params) => {
+    expect(check(params)).toEqual({ ok: false, issues: [{ path: ["params", "id"], code: "invalid_type" }], issueCount: 1, unknownKeys: 0 });
+  });
+
+  it("copies a parameter named __proto__ as a plain own property", () => {
+    const params = JSON.parse('{"__proto__":"x"}') as Record<string, unknown>;
+
+    const result = validateInput(schemas, { params, query: {}, body: { kind: "empty" } }, ["__proto__"]);
+
+    expect(result.ok).toBe(true);
+    const copied = result.ok ? result.input.params : {};
+    expect(Object.getOwnPropertyDescriptor(copied, "__proto__")?.value).toBe("x");
+    expect(Object.getPrototypeOf(copied)).toBe(Object.prototype);
+  });
+
+  it("reads each parameter once", () => {
+    let reads = 0;
+    const params = Object.defineProperty({ groupId: "g1" }, "id", {
+      enumerable: true,
+      get: () => (reads++ === 0 ? "e1" : 1),
+    }) as Record<string, unknown>;
+
+    expect(check(params)).toEqual({ ok: true, input: { params: { groupId: "g1", id: "e1" }, query: {}, body: undefined } });
+    expect(reads).toBe(1);
+  });
+
+  it("refuses and counts a key that is not a path parameter", () => {
+    expect(check({ groupId: "g1", id: "e1", isAdmin: "true" })).toEqual({
+      ok: false,
+      issues: [{ path: ["params"], code: "unrecognized_keys" }],
+      issueCount: 1,
+      unknownKeys: 1,
+    });
+  });
+
+  it("still accepts no params at all when the path has none", () => {
+    const result = validateInput(schemas, { params: { id: "e1" }, query: {}, body: { kind: "empty" } }, []);
+
+    expect(result).toMatchObject({ ok: false, issues: [{ path: ["params"], code: "unrecognized_keys" }] });
   });
 });

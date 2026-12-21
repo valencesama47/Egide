@@ -1,7 +1,16 @@
 import { describe, expectTypeOf, test } from "vitest";
 import { z } from "zod";
 import { defineRoute, type RouteInput } from "../src/adapter.js";
-import { notFound, reply, secret, type GuardMethod, type InferInput, type Secret, type Who } from "../src/index.js";
+import {
+  notFound,
+  reply,
+  secret,
+  type GuardMethod,
+  type InferInput,
+  type ParamNames,
+  type Secret,
+  type Who,
+} from "../src/index.js";
 
 interface User {
   id: string;
@@ -216,5 +225,80 @@ describe("defineRoute", () => {
       expectTypeOf(compiled.who).parameter(0).toEqualTypeOf<{ user: User; input: RouteInput }>();
     }
     expectTypeOf(compiled.handler).parameter(0).toEqualTypeOf<{ user: User | null; input: RouteInput }>();
+  });
+});
+
+describe("path parameters without a schema", () => {
+  test("names the parameters of a path", () => {
+    expectTypeOf<ParamNames<"/groups/:groupId/expenses/:id">>().toEqualTypeOf<"groupId" | "id">();
+    expectTypeOf<ParamNames<"/groups/:groupId/">>().toEqualTypeOf<"groupId">();
+    expectTypeOf<ParamNames<"/health">>().toBeNever();
+    expectTypeOf<ParamNames<"/">>().toBeNever();
+    expectTypeOf<ParamNames<string>>().toEqualTypeOf<string>();
+  });
+
+  test("keeps only the names that every path of a union has", () => {
+    expectTypeOf<ParamNames<"/:groupId/:id" | "/:groupId">>().toEqualTypeOf<"groupId">();
+    expectTypeOf<ParamNames<"/:id" | "/all">>().toBeNever();
+    const all = Math.random() > 0.5;
+    get(all ? "/all" : "/:id", { who: "public" }, ({ input }) => {
+      expectTypeOf(input.params).toEqualTypeOf<Record<string, never>>();
+    });
+    const prefixed = null as unknown as GuardMethod<User, "/g/:gid" | "/h">;
+    prefixed("/:id", { who: "public" }, ({ input }) => {
+      expectTypeOf(input.params).toEqualTypeOf<Record<"id", string>>();
+    });
+  });
+
+  test("types each parameter of a literal path as a string, in who and in the handler", () => {
+    get(
+      "/groups/:groupId/expenses/:id",
+      {
+        who: ({ input }) => {
+          expectTypeOf(input.params).toEqualTypeOf<Record<"groupId" | "id", string>>();
+          return true;
+        },
+      },
+      ({ input }) => {
+        expectTypeOf(input.params).toEqualTypeOf<Record<"groupId" | "id", string>>();
+        // @ts-expect-error not a parameter of this path
+        return input.params.other;
+      },
+    );
+  });
+
+  test("keeps no params on a path without parameters", () => {
+    get("/health", { who: "public" }, ({ input }) => {
+      expectTypeOf(input.params).toEqualTypeOf<Record<string, never>>();
+    });
+  });
+
+  test("gives string keys to a path typed as string", () => {
+    const path = "/:id" as string;
+    get(path, { who: "public" }, ({ input }) => {
+      expectTypeOf(input.params).toEqualTypeOf<Record<string, string>>();
+    });
+  });
+
+  test("lets a params schema win over the path", () => {
+    get("/:id", { input: { params }, who: "public" }, ({ input }) => {
+      expectTypeOf(input.params).toEqualTypeOf<{ id: string }>();
+    });
+  });
+
+  test("adds the parameters of a literal prefix, and none for a prefix typed as string", () => {
+    const prefixed = null as unknown as GuardMethod<User, "/groups/:groupId">;
+    prefixed("/:id", { who: "identified" }, ({ input }) => {
+      expectTypeOf(input.params).toEqualTypeOf<Record<"id" | "groupId", string>>();
+    });
+    get("/:id", { who: "identified" }, ({ input }) => {
+      expectTypeOf(input.params).toEqualTypeOf<Record<"id", string>>();
+    });
+  });
+
+  test("keeps explicit type arguments working, with string keys", () => {
+    get<undefined, undefined, typeof body>("/:id", { input: { body }, who: "public" }, ({ input }) => {
+      expectTypeOf(input.params).toEqualTypeOf<Record<string, string>>();
+    });
   });
 });

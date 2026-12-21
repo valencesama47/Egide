@@ -44,10 +44,12 @@ A number that is too high has the same effect. One that is too low puts all clie
 
 `egide.guard({ prefix })` returns `get`, `post`, `put`, `patch` and `delete`. Each takes a path, the rules and the handler. A GET route also answers HEAD.
 
+The parameters of a prefix such as `"/groups/:groupId"` reach the handler too. They are typed when the prefix is written in the `guard()` call. To keep that type in a variable or a parameter of your own, write `Guard<User, "/groups/:groupId">`: `Guard<User>` only types the parameters of each path.
+
 | Rule | Required | Meaning |
 | --- | --- | --- |
 | `who` | Yes | `"public"` for everybody, `"identified"` for any identified user, or a function that receives `{ user, input }` and returns `true` to let the request through. May be async |
-| `input` | With path parameters | `{ params, query, body }`, each a Zod schema. Data without a schema is refused |
+| `input` | No | `{ params, query, body }`, each a Zod schema. Data without a schema is refused, except path parameters: without a `params` schema, each one is a string |
 | `limit` | No | `{ max, per }` for this route, per user, or per IP address for anonymous callers. On a login route, [set `ipLimit` too](limits.md#rate-limits) |
 
 ### Schemas

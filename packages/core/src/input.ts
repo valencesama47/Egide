@@ -56,15 +56,19 @@ interface ParsableSchema {
 const MAX_ISSUES = 10;
 
 /**
- * Validates params, query and body against the route schemas. A missing schema accepts no data. Issue
+ * Validates params, query and body against the route schemas. A missing schema accepts no data, except
+ * for params: the path parameters are then accepted as strings. Issue
  * paths start with the slot name and hold schema keys and array indexes, never a client-sent key: Zod
  * reports undeclared keys of a strict object in `keys`, which are only counted. The one exception is
  * a path set by the application itself in a refine or superRefine (`ctx.addIssue({ path })`), which
  * is logged as given. Throws when a schema callback (refine, transform) throws or
  * returns a promise.
  */
-export function validateInput(schemas: RouteSchemas, raw: RawInput): InputCheck {
-  const params = validateRecord(schemas.params, raw.params, "params");
+export function validateInput(schemas: RouteSchemas, raw: RawInput, paramNames: readonly string[]): InputCheck {
+  const params =
+    schemas.params === undefined && paramNames.length > 0
+      ? validatePathStrings(raw.params, paramNames)
+      : validateRecord(schemas.params, raw.params, "params");
   const query = validateRecord(schemas.query, raw.query, "query");
   const body = validateBody(schemas.body, raw.body);
   const issues = [...params.issues, ...query.issues, ...body.issues];
@@ -96,6 +100,28 @@ function validateRecord(
     return { value: {}, issues: [], unknownKeys: 0 };
   }
   return { value: undefined, issues: [{ path: [slot], code: "unrecognized_keys" }], unknownKeys };
+}
+
+// The adapter fills params from the path, so anything else is a bug there, refused like an
+// undeclared key rather than passed on.
+function validatePathStrings(value: Readonly<Record<string, unknown>>, paramNames: readonly string[]): SlotResult {
+  const unknownKeys = Object.keys(value).filter((key) => !paramNames.includes(key)).length;
+  const issues: InputIssue[] = [];
+  // Read once per name, so a getter cannot pass the check with one value and be copied with another.
+  // A fresh object each time: the handler may write to its input.
+  const copy: Record<string, string> = {};
+  for (const name of paramNames) {
+    const param: unknown = Object.hasOwn(value, name) ? value[name] : undefined;
+    if (typeof param === "string") {
+      Object.defineProperty(copy, name, { value: param, enumerable: true, writable: true, configurable: true });
+    } else {
+      issues.push({ path: ["params", name], code: "invalid_type" });
+    }
+  }
+  if (unknownKeys > 0) {
+    issues.push({ path: ["params"], code: "unrecognized_keys" });
+  }
+  return issues.length > 0 ? { value: undefined, issues, unknownKeys } : { value: copy, issues: [], unknownKeys: 0 };
 }
 
 function validateBody(schema: InputSchema | undefined, body: ReceivedBody): SlotResult {

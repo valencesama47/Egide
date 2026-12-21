@@ -24,7 +24,6 @@ const guard = egide.guard({ prefix: "/accounts" });
 guard.get(
   "/:id",
   {
-    input: { params: z.strictObject({ id: z.string() }) },
     who: ({ user, input }) => accounts.get(input.params.id)?.owner === user.id,
     limit: { max: 60, per: "1m" },
   },

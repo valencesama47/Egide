@@ -30,7 +30,6 @@ const guard = egide.guard({ prefix: "/notes" });
 guard.get(
   "/:id",
   {
-    input: { params: z.strictObject({ id: z.string() }) },
     who: ({ user, input }) => notes.get(input.params.id)?.owner === user.id,
   },
   ({ input }) => notes.get(input.params.id) ?? notFound(),

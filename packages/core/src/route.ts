@@ -1,5 +1,5 @@
 import { resolveRateLimit, type RateLimit, type ResolvedRateLimit } from "./options.js";
-import type { InferInput, InputSchema } from "./schema/infer.js";
+import type { InferInput, InputSchema, ParamNames } from "./schema/infer.js";
 import { assertStrictSchema, topLevelKeys, type InputSlot } from "./schema/strict-check.js";
 import type { Actor } from "./types.js";
 
@@ -16,7 +16,8 @@ export interface RouteRules<
   P extends InputSchema | undefined,
   Q extends InputSchema | undefined,
   B extends InputSchema | undefined,
-  W extends Who<U, InferInput<P, Q, B>>,
+  W extends Who<U, InferInput<P, Q, B, N>>,
+  N extends string = never,
 > {
   /**
    * Zod schemas. Declaring input before who is the documented order, but inference does not depend
@@ -35,25 +36,39 @@ export type HandlerContext<U, I, W> = "public" extends W ? { user: U | null; inp
 
 /**
  * Return a value (200, JSON), undefined (204), reply() or notFound(), directly or through a promise.
- * A thrown value is always a 500.
+ * A thrown value is a 500, unless the mapError option turns it into a response.
  */
 export type Handler<Ctx> = (ctx: Ctx) => unknown;
+
+/**
+ * Path parameters of a route: those of its own path, plus those of the prefix when the prefix type is
+ * a literal. A prefix typed as string, as in `Guard<User>`, adds none, although they are still
+ * present at run time.
+ */
+export type RouteParamNames<Prefix extends string, Path extends string> =
+  | ParamNames<Path>
+  | (string extends Prefix ? never : ParamNames<Prefix>);
 
 /**
  * Route declaration method of an adapter, such as `guard().get`. One signature with a conditional
  * context and no overloads: a missing `who` then fails on the rules argument with "Property 'who' is
  * missing" (TS2741 in TypeScript 7, wrapped in TS2345 by TypeScript 6), instead of an unhelpful
- * "No overload matches this call" (TS2769).
+ * "No overload matches this call" (TS2769). Path comes after the schemas, so that explicit type
+ * arguments such as `get<undefined, undefined, typeof body>` keep working; it then defaults to string.
  */
-export type GuardMethod<U extends Actor> = <
+export type GuardMethod<U extends Actor, Prefix extends string = string> = <
   P extends InputSchema | undefined = undefined,
   Q extends InputSchema | undefined = undefined,
   B extends InputSchema | undefined = undefined,
-  W extends Who<U, InferInput<P, Q, B>> = Who<U, InferInput<P, Q, B>>,
+  Path extends string = string,
+  W extends Who<U, InferInput<P, Q, B, RouteParamNames<Prefix, Path>>> = Who<
+    U,
+    InferInput<P, Q, B, RouteParamNames<Prefix, Path>>
+  >,
 >(
-  path: string,
-  rules: RouteRules<U, P, Q, B, W>,
-  handler: Handler<HandlerContext<U, InferInput<P, Q, B>, W>>,
+  path: Path,
+  rules: RouteRules<U, P, Q, B, W, RouteParamNames<Prefix, Path>>,
+  handler: Handler<HandlerContext<U, InferInput<P, Q, B, RouteParamNames<Prefix, Path>>, W>>,
 ) => void;
 
 export type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -212,11 +227,9 @@ function parseSchema(schema: unknown, slot: InputSlot, routeId: string): InputSc
   return schema as InputSchema;
 }
 
+// Without a schema, the path parameters are accepted as strings.
 function checkParamNames(schema: InputSchema | undefined, paramNames: readonly string[], routeId: string): void {
   if (schema === undefined) {
-    if (paramNames.length > 0) {
-      throw new Error(`egide: ${routeId}: path parameters need an input.params schema with keys ${paramNames.join(", ")}`);
-    }
     return;
   }
   if (paramNames.length === 0) {

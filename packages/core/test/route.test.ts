@@ -198,10 +198,11 @@ describe("defineRoute", () => {
   });
 
   describe("path parameters", () => {
-    it("requires a params schema when the path has parameters", () => {
-      expect(() => defineRoute(route({ rules: { who } }))).toThrow(
-        "egide: GET /accounts/:id: path parameters need an input.params schema with keys id",
-      );
+    it("accepts a path with parameters and no params schema", () => {
+      const compiled = defineRoute(route({ rules: { who } }));
+
+      expect(compiled.paramNames).toEqual(["id"]);
+      expect(compiled.schemas.params).toBeUndefined();
     });
 
     it("refuses a params schema when the path has no parameters", () => {
