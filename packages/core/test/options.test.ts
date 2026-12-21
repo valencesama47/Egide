@@ -13,7 +13,7 @@ const store: Store = {
 const valid: CoreOptions = {
   mode: "enforce",
   store,
-  hashKey: "k".repeat(32),
+  hashKey: "0123456789abcdef0123456789abcdef",
   trustProxy: false,
 };
 
@@ -100,14 +100,50 @@ describe("resolveCoreOptions", () => {
 
   describe("hashKey", () => {
     it("accepts 32 bytes made of fewer characters", () => {
-      // 16 two-byte characters.
-      expect(resolveCoreOptions(withOption("hashKey", "\u00e9".repeat(16))).hashKey).toBe("\u00e9".repeat(16));
+      // 16 distinct two-byte characters.
+      const hashKey = "\u00e0\u00e2\u00e4\u00e7\u00e8\u00e9\u00ea\u00eb\u00ee\u00ef\u00f4\u00f6\u00f9\u00fb\u00fc\u0153";
+      expect(resolveCoreOptions(withOption("hashKey", hashKey)).hashKey).toBe(hashKey);
+    });
+
+    it("accepts a key with exactly 10 distinct characters", () => {
+      const hashKey = "0123456789".repeat(4);
+      expect(resolveCoreOptions(withOption("hashKey", hashKey)).hashKey).toBe(hashKey);
     });
 
     it.each([[undefined], [""], ["k".repeat(31)], ["\u00e9".repeat(15) + "k"], [Buffer.alloc(32)]])("refuses %j", (hashKey) => {
       expect(() => resolveCoreOptions(withOption("hashKey", hashKey))).toThrow(
         "egide: hashKey must be a string of at least 32 bytes",
       );
+    });
+
+    it.each([["k".repeat(32)], ["\u00e9".repeat(16)], ["012345678".repeat(4)], ["abababababababababababababababab"], ["\u{1F600}\u{1F601}".repeat(4)]])(
+      "refuses %j, which has fewer than 10 distinct characters",
+      (hashKey) => {
+        expect(() => resolveCoreOptions(withOption("hashKey", hashKey))).toThrow(
+          "egide: hashKey has fewer than 10 distinct characters, generate one with: openssl rand -hex 32",
+        );
+      },
+    );
+
+    it.each([
+      ["change-me-with-at-least-32-bytes", "change"],
+      ["EXAMPLE_KEY_0123456789_ABCDEFGHIJ", "example"],
+      ["<placeholder for a 32 byte key 0-9>", "placeholder"],
+      ["replace this with 32 random bytes", "replace"],
+      ["my super Secret hash key 1234567890", "secret"],
+      ["default-hash-key-0123456789-abcdef", "default"],
+    ])("refuses %j, which contains a placeholder word", (hashKey, word) => {
+      expect(() => resolveCoreOptions(withOption("hashKey", hashKey))).toThrow(
+        `egide: hashKey contains the placeholder word "${word}", generate one with: openssl rand -hex 32`,
+      );
+    });
+
+    it("never quotes the key in its errors", () => {
+      for (const hashKey of ["k".repeat(32), "change-me-with-at-least-32-bytes"]) {
+        expect(() => resolveCoreOptions(withOption("hashKey", hashKey))).toThrow(
+          expect.objectContaining({ message: expect.not.stringContaining(hashKey) as string }) as Error,
+        );
+      }
     });
   });
 

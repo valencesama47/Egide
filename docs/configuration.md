@@ -8,7 +8,7 @@ An invalid value or an unknown option throws at startup.
 | --- | --- | --- | --- |
 | `mode` | Yes | | `"enforce"`, or `"observe"` to log what the rate limits would block without blocking. See [Observe mode](observe-mode.md) |
 | `store` | Yes | | Where counters and scores are kept: `new MemoryStore()` |
-| `hashKey` | Yes | | Secret of at least 32 bytes, used to hash user ids and IP addresses |
+| `hashKey` | Yes | | Secret used to hash user ids and IP addresses. Generate it with `openssl rand -hex 32`. A key shorter than 32 bytes, with fewer than 10 distinct characters, or containing one of the placeholder words `change`, `example`, `placeholder`, `replace`, `secret` or `default` is refused |
 | `trustProxy` | Yes | | How to find the client IP, see below |
 | `identify` | Yes | | Receives the Express request and returns the user, `{ id: string, ... }`, or `null` for an anonymous caller. May be async. It runs before the body is read |
 | `ipLimit` | No | None | `{ max, per }`: requests per IP address, all guarded routes together |
