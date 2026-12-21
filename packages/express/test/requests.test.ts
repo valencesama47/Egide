@@ -156,6 +156,17 @@ describe("input", () => {
     expect(signals(events)).toEqual(["input.invalid"]);
   });
 
+  it("passes the path parameters as strings when params has no schema, prefix included", async () => {
+    const { egide } = setup();
+    egide.guard({ prefix: "/groups/:groupId" }).get("/expenses/:id", { who: "identified" }, ({ input }) => input.params);
+    const { url } = await start(egide);
+
+    const response = await fetch(`${url}/groups/g%201/expenses/e1`, { headers: BOB });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ groupId: "g 1", id: "e1" });
+  });
+
   it("validates the null-prototype query object of Express", async () => {
     const { egide } = setup();
     const query = z.strictObject({ page: z.coerce.number(), tag: z.array(z.string()) });

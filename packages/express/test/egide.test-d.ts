@@ -2,7 +2,7 @@ import { MemoryStore, type GuardMethod, type InferInput } from "@egide-js/core";
 import express, { type ErrorRequestHandler, type Request, type RequestHandler, type Response, type Router } from "express";
 import { describe, expectTypeOf, test } from "vitest";
 import { z } from "zod";
-import { createEgide, type Egide, type EgideOptions } from "../src/index.js";
+import { createEgide, type Egide, type EgideOptions, type Guard } from "../src/index.js";
 
 interface User {
   id: string;
@@ -81,9 +81,22 @@ describe("unguarded", () => {
 describe("guard", () => {
   test("returns one typed method per HTTP method", () => {
     const guard = egide.guard({ prefix: "/accounts" });
-    expectTypeOf(guard.get).toEqualTypeOf<GuardMethod<User>>();
-    expectTypeOf(guard.delete).toEqualTypeOf<GuardMethod<User>>();
+    expectTypeOf(guard.get).toEqualTypeOf<GuardMethod<User, "/accounts">>();
+    expectTypeOf(guard.delete).toEqualTypeOf<GuardMethod<User, "/accounts">>();
     expectTypeOf<keyof typeof guard>().toEqualTypeOf<"get" | "post" | "put" | "patch" | "delete">();
+  });
+
+  test("types the parameters of the prefix and of the path without a schema", () => {
+    egide.guard({ prefix: "/groups/:groupId" }).get("/expenses/:id", { who: "identified" }, ({ input }) => {
+      expectTypeOf(input.params).toEqualTypeOf<Record<"id" | "groupId", string>>();
+    });
+  });
+
+  test("types only the parameters of the path through a Guard<U> annotation", () => {
+    const expenses: Guard<User> = egide.guard({ prefix: "/groups/:groupId" });
+    expenses.get("/expenses/:id", { who: "identified" }, ({ input }) => {
+      expectTypeOf(input.params).toEqualTypeOf<Record<"id", string>>();
+    });
   });
 
   test("types user and input in who and in the handler", () => {

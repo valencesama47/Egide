@@ -52,7 +52,6 @@ const guard = egide.guard({ prefix: "/notes" });
 guard.get(
   "/:id",
   {
-    input: { params: z.strictObject({ id: z.string() }) },
     who: ({ user, input }) => notes.get(input.params.id)?.owner === user.id,
   },
   ({ input }) => notes.get(input.params.id) ?? notFound(),
@@ -82,7 +81,7 @@ app.listen(Number(process.env.PORT ?? "3000"));
 
 Chaque route comporte trois parties :
 
-1. **`input`** : un schéma Zod pour le chemin, la query string et le corps. Un champ non déclaré est refusé.
+1. **`input`** : un schéma Zod pour la query string et le corps, et pour le chemin quand ses paramètres doivent être plus qu'une chaîne, par exemple `z.uuid()`. Un champ non déclaré est refusé. Sans schéma, chaque paramètre du chemin, comme `id` dans `/:id`, est une chaîne.
 2. **`who`** : qui peut appeler la route. Le handler ne s'exécute que si `who` renvoie exactement `true`. Cette règle est obligatoire ; écrivez `"identified"` pour l'ouvrir à tout utilisateur identifié, quelle que soit la ressource, ou `"public"` pour l'ouvrir à tous.
 3. **Le handler** : il reçoit les données validées (`input`) et l'utilisateur (`user`), et renvoie la réponse.
 

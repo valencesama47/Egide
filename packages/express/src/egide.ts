@@ -41,21 +41,21 @@ export interface EgideOptions<U extends Actor> extends CoreOptions {
   allowUnguarded?: readonly string[];
 }
 
-export interface GuardOptions {
+export interface GuardOptions<Prefix extends string = string> {
   /** Mount path of the routes, "/" by default. May hold parameters, such as "/tenants/:tenantId". */
-  prefix?: string;
+  prefix?: Prefix;
 }
 
 /**
  * Paths hold static segments and ":name" segments only. As in Express, case and a trailing slash do
  * not matter, and the first declared route wins: declare "/me" before "/:id".
  */
-export interface Guard<U extends Actor> {
-  readonly get: GuardMethod<U>;
-  readonly post: GuardMethod<U>;
-  readonly put: GuardMethod<U>;
-  readonly patch: GuardMethod<U>;
-  readonly delete: GuardMethod<U>;
+export interface Guard<U extends Actor, Prefix extends string = string> {
+  readonly get: GuardMethod<U, Prefix>;
+  readonly post: GuardMethod<U, Prefix>;
+  readonly put: GuardMethod<U, Prefix>;
+  readonly patch: GuardMethod<U, Prefix>;
+  readonly delete: GuardMethod<U, Prefix>;
 }
 
 /**
@@ -69,7 +69,8 @@ export interface Unguarded {
 }
 
 export interface Egide<U extends Actor> {
-  readonly guard: (options?: GuardOptions) => Guard<U>;
+  /** Types the parameters of a literal prefix too. A `Guard<U>` annotation keeps only those of each path. */
+  readonly guard: <Prefix extends string = "/">(options?: GuardOptions<Prefix>) => Guard<U, Prefix>;
   /**
    * Allows this very function outside of guards, wherever it is mounted, and returns it. A router is
    * allowed with everything in it. A sub-app cannot be marked: list its path in allowUnguarded.
@@ -117,7 +118,7 @@ export function createEgide<U extends Actor>(options: EgideOptions<U>): Egide<U>
     }
   }
 
-  function guard(guardOptions: GuardOptions = {}): Guard<U> {
+  function guard<Prefix extends string = "/">(guardOptions: GuardOptions<Prefix> = {}): Guard<U, Prefix> {
     assertNotInstalled("guard() called");
     const prefix = parsePrefix(guardOptions);
     const router = express.Router({ mergeParams: true });
@@ -126,7 +127,7 @@ export function createEgide<U extends Actor>(options: EgideOptions<U>): Egide<U>
     mounts.push({ prefix: formatPath(prefix), router });
 
     const method =
-      (name: RouteMethod): GuardMethod<U> =>
+      (name: RouteMethod): GuardMethod<U, Prefix> =>
       (path, rules, handler) => {
         assertNotInstalled("route declared");
         const own = parsePath(path, `${name} path`);
