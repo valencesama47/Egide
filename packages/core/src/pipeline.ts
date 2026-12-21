@@ -65,7 +65,7 @@ interface RequestContext<R, U extends Actor> {
   ipHash: string | undefined;
 }
 
-// Default points. They become configurable when graduated responses ship (see docs/roadmap.md).
+// Default points. They become configurable with the 0.2 `risk` option.
 const POINTS: Readonly<Record<ScoredSignal, number>> = {
   "input.invalid": 5,
   "limit.exceeded": 15,
@@ -87,7 +87,7 @@ const UNKNOWN_CLIENT = "unknown";
  * `run` is called for each request that matched a guarded route.
  *
  * Store keys: `ip:{ipHash}` for the IP limit, `rl:{routeId}:{actorHash | ipHash}` for route limits,
- * and the bare hash for scores and isolations. Hashes come from hash.ts, whose `actor:` and `ip:`
+ * and the bare hash for scores. Hashes come from hash.ts, whose `actor:` and `ip:`
  * input prefixes keep an actor id and an IP from ever sharing a hash.
  */
 export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfig<R, U>): Pipeline<R, U> {
@@ -128,10 +128,9 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
     return ipLimit === undefined ? undefined : applyLimit(ctx, "ip", `ip:${ipHashOf(ctx)}`, ipLimit);
   }
 
-  // In 0.1 nothing calls isolate(), but an isolation written by a later version sharing the
-  // store is still honored. Only identified actors are ever isolated. Observe mode skips the check:
-  // it never blocks an isolated actor, and the incident is logged once, when the isolation would be
-  // decided, not on every request after. The score is not read until graduated responses ship.
+  // No isolation check: nothing isolates an actor yet, and with a network store the check would
+  // cost a round trip on every identified request and eat into the time budget of the limits that
+  // follow. It comes back with graduated responses, which read the score too.
   async function identifyActor(ctx: RequestContext<R, U>): Promise<Outcome | undefined> {
     try {
       const user = await identify(ctx.request.native);
@@ -141,17 +140,10 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
       logInternalError(ctx, "identify", error);
       return errorOutcome("internal");
     }
-    if (ctx.user === null) {
-      return undefined;
+    if (ctx.user !== null) {
+      ctx.actorHash = hashActor(hashKey, ctx.user.id);
     }
-    const actorHash = hashActor(hashKey, ctx.user.id);
-    ctx.actorHash = actorHash;
-    if (mode !== "enforce") {
-      return undefined;
-    }
-    const isolated = await ctx.store.isIsolated(actorHash);
-    // Only a real true isolates: a store answering anything else fails open, as when it is down.
-    return isolated.ok && (isolated.value as unknown) === true ? errorOutcome("forbidden") : undefined;
+    return undefined;
   }
 
   // Before validation, so invalid attempts count against the limit too.
