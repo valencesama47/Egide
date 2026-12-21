@@ -35,7 +35,7 @@ guard.post(
   "/",
   {
     input: { body: z.strictObject({ label: z.string().max(80) }) },
-    who: () => true, // any identified user
+    who: "identified",
   },
   ({ user, input }) => {
     const id = crypto.randomUUID();

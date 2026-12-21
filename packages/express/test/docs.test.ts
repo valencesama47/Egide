@@ -61,6 +61,8 @@ describe("the server of the getting started guide", () => {
     expect((await fetch(`${url}/notes/1`, as("alice-token"))).status).toBe(200);
     expect((await fetch(`${url}/notes/1`, as("bob-token"))).status).toBe(404);
     expect((await fetch(`${url}/notes/1`)).status).toBe(401);
+    const anonymous = { ...post({ text: "Call Bob" }), headers: { "Content-Type": "application/json" } };
+    expect((await fetch(`${url}/notes`, anonymous)).status).toBe(401);
     expect((await fetch(`${url}/notes`, post({ text: "Call Bob", isAdmin: true }))).status).toBe(400);
     expect((await fetch(`${url}/notes`, post({ text: "Call Bob" }))).status).toBe(201);
     await expect.poll(() => events).toEqual(["access.denied", "input.invalid"]);

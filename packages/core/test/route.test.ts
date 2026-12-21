@@ -45,6 +45,14 @@ describe("defineRoute", () => {
     });
   });
 
+  it("compiles who \"identified\" to a private route whose who always agrees", () => {
+    const compiled = defineRoute(route({ rules: { input: { params }, who: "identified" } }));
+
+    expect(compiled.isPublic).toBe(false);
+    expect(compiled.who).toBeTypeOf("function");
+    expect(compiled.who?.({ user: { id: "a1" }, input: { params: {}, query: {}, body: {} } })).toBe(true);
+  });
+
   it("keeps query and body schemas", () => {
     const query = z.strictObject({ page: z.coerce.number() });
     const body = z.strictObject({ label: z.string() });
@@ -133,16 +141,17 @@ describe("defineRoute", () => {
       ["null", null],
       ["true", true],
       ["another string", "Public"],
+      ["a misspelled identified", "Identified"],
       ["an object", { public: true }],
     ])("refuses who when it is %s", (_name, value) => {
       expect(() => defineRoute(route({ rules: { input: { params }, who: value } }))).toThrow(
-        'egide: GET /accounts/:id: who is required and must be "public" or a function',
+        'egide: GET /accounts/:id: who is required and must be "public", "identified" or a function',
       );
     });
 
     it("refuses a route without a who key", () => {
       expect(() => defineRoute(route({ rules: { input: { params } } }))).toThrow(
-        'egide: GET /accounts/:id: who is required and must be "public" or a function',
+        'egide: GET /accounts/:id: who is required and must be "public", "identified" or a function',
       );
     });
 
