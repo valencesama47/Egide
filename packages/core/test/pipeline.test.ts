@@ -383,46 +383,27 @@ describe("createPipeline", () => {
       ]);
     });
 
-    it("answers 403 forbidden to an isolated actor in enforce mode", async () => {
-      const { run, store } = setup();
-      await store.isolate(aliceHash, 60_000);
-      const req = request(route(), { token: "alice" });
-
-      const outcome = await run(req);
-
-      expectError(outcome, 403, "forbidden");
-      expect(req.readBody).not.toHaveBeenCalled();
-    });
-
-    it("lets an isolated actor through in observe mode", async () => {
-      const { run, store } = setup({ mode: "observe" });
-      await store.isolate(aliceHash, 60_000);
-
-      expect((await run(request(route(), { token: "alice" }))).status).toBe(200);
-    });
-
-    it.each([[undefined], [null], [1], ["true"], [{}]])(
-      "does not isolate an actor on a store answering %j",
-      async (value) => {
-        const store = new MemoryStore();
-        vi.spyOn(store, "isIsolated").mockResolvedValue(value as unknown as boolean);
-        const { run } = setup({ store });
-
-        expect((await run(request(route(), { token: "alice" }))).status).toBe(200);
-      },
-    );
-
-    it("does not read the score yet, nor isolation for anonymous callers", async () => {
+    it("does not check isolations, even for an isolated actor in enforce mode", async () => {
       const store = new MemoryStore();
-      const getScore = vi.spyOn(store, "getScore");
+      await store.isolate(aliceHash, 60_000);
       const isIsolated = vi.spyOn(store, "isIsolated");
       const { run } = setup({ store });
 
-      await run(request(route({ pattern: "/health", who: "public" })));
-      await run(request(route(), { token: "alice" }));
+      expect((await run(request(route(), { token: "alice" }))).status).toBe(200);
+      expect(isIsolated).not.toHaveBeenCalled();
+    });
 
-      expect(getScore).not.toHaveBeenCalled();
-      expect(isIsolated).toHaveBeenCalledTimes(1);
+    it("makes one store call per configured limit on a request that raises no incident", async () => {
+      const store = new MemoryStore();
+      const spies = (["hit", "addScore", "getScore", "isolate", "isIsolated"] as const).map((method) =>
+        vi.spyOn(store, method),
+      );
+      const { run } = setup({ store, ipLimit: { max: 10, per: "1m" } });
+
+      expect((await run(request(route({ limit: { max: 10, per: "1m" } }), { token: "alice" }))).status).toBe(200);
+      expect((await run(request(route({ pattern: "/health", who: "public" })))).status).toBe(200);
+
+      expect(spies.map((spy) => spy.mock.calls.length)).toEqual([3, 0, 0, 0, 0]);
     });
   });
 

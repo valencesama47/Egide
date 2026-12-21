@@ -161,7 +161,7 @@ async function raceDeadline<T>(run: () => Promise<T>, delayMs: number): Promise<
 /**
  * Store time used by one request. Only time with at least one call in flight counts, so a slow
  * `identify` between two store calls does not eat the budget and switch rate limits off. Parallel
- * calls (isIsolated and getScore) share the same wall-clock time instead of adding up.
+ * calls share the same wall-clock time instead of adding up.
  */
 class RequestBudget {
   readonly #limitMs: number;
