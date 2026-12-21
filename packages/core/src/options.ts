@@ -57,6 +57,12 @@ const CORE_OPTIONS: Readonly<Record<keyof CoreOptions, true>> = {
 };
 
 const MIN_HASH_KEY_BYTES = 32;
+// Random keys have far more distinct characters (nearly all 16 for the 64 characters of
+// `openssl rand -hex 32`); a key below this was typed by hand, such as "k".repeat(32).
+const MIN_HASH_KEY_DISTINCT_CHARS = 10;
+// Words found in the placeholders of example files. Keys from `openssl rand -hex 32` cannot contain them.
+const PLACEHOLDER_WORDS = ["change", "example", "placeholder", "replace", "secret", "default"] as const;
+const GENERATE_HINT = "generate one with: openssl rand -hex 32";
 
 const DEFAULTS = { storeTimeoutMs: 50, retentionDays: 30, bodyLimit: 102_400 } as const;
 
@@ -130,6 +136,17 @@ function parseMode(value: unknown): Mode {
 function parseHashKey(value: unknown): string {
   if (typeof value !== "string" || Buffer.byteLength(value, "utf8") < MIN_HASH_KEY_BYTES) {
     throw new Error(`egide: hashKey must be a string of at least ${String(MIN_HASH_KEY_BYTES)} bytes`);
+  }
+  // The messages never quote the key: startup errors end up in logs.
+  if (new Set(value).size < MIN_HASH_KEY_DISTINCT_CHARS) {
+    throw new Error(
+      `egide: hashKey has fewer than ${String(MIN_HASH_KEY_DISTINCT_CHARS)} distinct characters, ${GENERATE_HINT}`,
+    );
+  }
+  const lower = value.toLowerCase();
+  const word = PLACEHOLDER_WORDS.find((placeholder) => lower.includes(placeholder));
+  if (word !== undefined) {
+    throw new Error(`egide: hashKey contains the placeholder word "${word}", ${GENERATE_HINT}`);
   }
   return value;
 }

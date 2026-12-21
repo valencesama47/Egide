@@ -37,6 +37,7 @@ If a store of your own fails or is too slow, Egide logs `store.unavailable` and 
 
 ## `hashKey` and personal data
 
+- The checks on `hashKey` only catch keys typed by hand or copied from an example file. A key that passes them is not proven random: generate it with `openssl rand -hex 32` and keep it out of git.
 - Changing `hashKey` changes every hash. Counters and scores start again from zero, and the new logs can no longer be matched with the old ones.
 - Hashes are pseudonyms, not anonymous data: whoever has the key can check whether a hash belongs to a given user. Treat the logs as personal data.
 - `retentionDays` covers the scores in the store. How long you keep the logs is up to you.

@@ -12,7 +12,7 @@ const accounts = new Map([["a1", { owner: "alice", label: "Savings" }]]);
 const egide = createEgide<User>({
   mode: "enforce",
   store: new MemoryStore(),
-  hashKey: process.env.EGIDE_HASH_KEY ?? "", // at least 32 bytes
+  hashKey: process.env.EGIDE_HASH_KEY ?? "", // openssl rand -hex 32
   trustProxy: false,
   ipLimit: { max: 300, per: "1m" },
   // Replace with your own authentication. Return null for an anonymous caller.
