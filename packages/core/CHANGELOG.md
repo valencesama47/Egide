@@ -1,5 +1,21 @@
 # @egide-js/core
 
+## 0.2.0
+
+### Minor Changes
+
+- [#30](https://github.com/valencesama47/Egide/pull/30) [`e0cd733`](https://github.com/valencesama47/Egide/commit/e0cd7335c208647bb11f54c05bec5ba91286f857) Thanks [@valencesama47](https://github.com/valencesama47)! - Add the `mapError` option, which turns an error thrown by a handler into a response in one place: `notFound()`, a `reply()` with a 4xx status other than 404, or `undefined` to keep the 500. Errors from `identify`, `who` and schemas are never mapped, and a mapped error is not logged. When `mapError` throws, returns a promise or returns anything else, the request gets a 500 and an `internal.error` event with the new stage `"mapError"`; a `log` function that switches on every stage needs a case for it.
+
+- [#28](https://github.com/valencesama47/Egide/pull/28) [`7f2b81c`](https://github.com/valencesama47/Egide/commit/7f2b81c837402fa68b0baf74479c4e8e385a61b9) Thanks [@valencesama47](https://github.com/valencesama47)! - Refuse a weak `hashKey` at startup: a key with fewer than 10 distinct characters, such as `"k".repeat(32)`, or one that contains a placeholder word (`change`, `example`, `placeholder`, `replace`, `secret`, `default`), such as a value copied from an `.env.example` file. The error does not quote the key.
+  
+  To migrate, generate a new key with `openssl rand -hex 32`. Changing the key restarts rate counters and scores from zero, and new log hashes no longer match old ones.
+
+- [#29](https://github.com/valencesama47/Egide/pull/29) [`60a727d`](https://github.com/valencesama47/Egide/commit/60a727d5926fbb7da3f5c4d4b0909250ee6cc43f) Thanks [@valencesama47](https://github.com/valencesama47)! - Add `who: "identified"`, which lets in any identified user and gives the handler a non-null `user`. An anonymous caller gets a 401, as with a `who` function. The docs and examples now use it instead of `who: () => true`, which keeps working.
+
+### Patch Changes
+
+- [#26](https://github.com/valencesama47/Egide/pull/26) [`6efb8be`](https://github.com/valencesama47/Egide/commit/6efb8beecb97237ce791a3e10f60188a9054ddf2) Thanks [@valencesama47](https://github.com/valencesama47)! - Stop checking isolations on every request of an identified user. Nothing isolates an actor before graduated responses ship, and with a network store the check cost a round trip per request and used up part of the store time budget of the rate limits that follow. A request that raises no incident now makes one store call per configured limit and no other. A custom store that already holds isolations no longer blocks those actors.
+
 ## 0.1.0
 
 ### Minor Changes
