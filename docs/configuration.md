@@ -48,7 +48,7 @@ A number that is too high has the same effect. One that is too low puts all clie
 | --- | --- | --- |
 | `who` | Yes | `"public"` for everybody, `"identified"` for any identified user, or a function that receives `{ user, input }` and returns `true` to let the request through. May be async |
 | `input` | With path parameters | `{ params, query, body }`, each a Zod schema. Data without a schema is refused |
-| `limit` | No | `{ max, per }` for this route, per user, or per IP address for anonymous callers: a burst of `max`, refilled at `max` per `per`, see [Known limits](limits.md#rate-limits). On a login route, set `ipLimit` too |
+| `limit` | No | `{ max, per, onStoreFailure }` for this route, per user, or per IP address for anonymous callers: a burst of `max`, refilled at `max` per `per`, see [Known limits](limits.md#rate-limits). On a login route, set `ipLimit` too. `onStoreFailure` is `"allow"` (default) or `"refuse"`: when the store gives no answer, the route either runs without its limit or replies 503, see [When the store fails](limits.md#when-the-store-fails) |
 
 ### Schemas
 
@@ -122,6 +122,7 @@ Checks run in this order, and the first one that fails answers:
 | --- | --- |
 | `ipLimit` | 429 `{"error":"rate_limited"}` with `Retry-After` |
 | Route `limit` | 429 `{"error":"rate_limited"}` with `Retry-After` |
+| Route `limit` with `onStoreFailure: "refuse"`, store down | 503 `{"error":"unavailable"}` with `Retry-After` |
 | No user on a route that is not public | 401 `{"error":"unauthenticated"}` |
 | `input`, body size and content type | 400 `{"error":"invalid_input"}` |
 | `who` | 404 `{"error":"not_found"}` |
@@ -132,7 +133,7 @@ An error thrown by `identify`, `who`, the handler or a schema (in a `.refine()`,
 
 | `type` | When |
 | --- | --- |
-| `incident` | A limit was passed (`limit.exceeded`), the input was refused (`input.invalid`) or `who` did (`access.denied`) |
+| `incident` | A limit was passed (`limit.exceeded`), the input was refused (`input.invalid`), `who` did (`access.denied`) or a route with `onStoreFailure: "refuse"` found the store down (`store.unavailable`, action `refuse`) |
 | `internal.error` | Your code or Egide itself threw while a guarded route ran. `stage` says which |
 | `app.error` | An error from your own middleware |
 | `store.unavailable` | The store failed or was too slow. At most once a minute |

@@ -4,7 +4,7 @@ import { hashActor, hashIp } from "../src/hash.js";
 import type { BodyResult } from "../src/input.js";
 import { createJsonLogger, type LogEvent } from "../src/logger.js";
 import type { HitResult } from "../src/types.js";
-import { resolveCoreOptions, type MapError, type RateLimit } from "../src/options.js";
+import { resolveCoreOptions, type MapError, type RateLimit, type RouteLimit } from "../src/options.js";
 import { notFoundOutcome, type Outcome } from "../src/outcome.js";
 import { createPipeline, type PipelineConfig, type PipelineRequest } from "../src/pipeline.js";
 import { notFound, reply } from "../src/reply.js";
@@ -39,7 +39,7 @@ interface RouteInit {
   pattern?: string;
   input?: { params?: InputSchema; query?: InputSchema; body?: InputSchema };
   who?: Who;
-  limit?: RateLimit;
+  limit?: RouteLimit;
   handler?: (ctx: { user: User | null; input: RouteInput }) => unknown;
 }
 
@@ -1084,6 +1084,115 @@ describe("createPipeline", () => {
         ["access.denied", 0],
         ["input.invalid", 0],
       ]);
+    });
+
+    describe("with onStoreFailure: refuse", () => {
+      const refusing = { max: 5, per: "15m", onStoreFailure: "refuse" } as const;
+
+      function failingStore(): Store {
+        const store = new MemoryStore({ now: () => Date.now() });
+        vi.spyOn(store, "hit").mockRejectedValue(new Error("connection lost"));
+        return store;
+      }
+
+      it("answers 503 with Retry-After when the store times out, and never reaches who or the handler", async () => {
+        vi.useFakeTimers({ now: NOW });
+        const who = vi.fn(() => true);
+        const handler = vi.fn(() => "ok");
+        const { run } = setup({ store: hangingStore() });
+
+        const outcome = await settle(run(request(route({ limit: refusing, who, handler }), { token: "alice" })));
+
+        expectError(outcome, 503, "unavailable");
+        expect(outcome.headers["Retry-After"]).toBe("2");
+        expect(who).not.toHaveBeenCalled();
+        expect(handler).not.toHaveBeenCalled();
+      });
+
+      it("answers 503 when the store rejects", async () => {
+        const { run } = setup({ store: failingStore() });
+
+        const outcome = await run(request(route({ limit: refusing }), { token: "alice" }));
+
+        expectError(outcome, 503, "unavailable");
+      });
+
+      it("answers 503 to an anonymous caller of a public route", async () => {
+        const { run } = setup({ store: failingStore() });
+        const login = route({ pattern: "/login", method: "POST", who: "public", limit: refusing, input: {} });
+
+        const outcome = await run(request(login));
+
+        expectError(outcome, 503, "unavailable");
+      });
+
+      it("treats a verdict it cannot read as a store failure", async () => {
+        const store = new MemoryStore();
+        vi.spyOn(store, "hit").mockResolvedValue({} as HitResult);
+        const { run } = setup({ store });
+
+        const outcome = await run(request(route({ limit: refusing }), { token: "alice" }));
+
+        expectError(outcome, 503, "unavailable");
+      });
+
+      it("logs an incident of its own, without a score and without touching the store", async () => {
+        const store = failingStore();
+        const addScore = vi.spyOn(store, "addScore");
+        const { run, events } = setup({ store });
+
+        await run(request(route({ limit: refusing }), { token: "alice" }));
+
+        expect(incidents(events)).toEqual([
+          {
+            type: "incident",
+            id: "inc-1",
+            at: AT,
+            route: "GET /accounts/:id",
+            actorHash: aliceHash,
+            signal: "store.unavailable",
+            limit: "route",
+            score: 0,
+            action: "refuse",
+            mode: "enforce",
+          },
+        ]);
+        expect(addScore).not.toHaveBeenCalled();
+      });
+
+      it("only logs in observe mode", async () => {
+        const { run, events } = setup({ mode: "observe", store: failingStore() });
+
+        const outcome = await run(request(route({ limit: refusing }), { token: "alice" }));
+
+        expect(outcome.status).toBe(200);
+        expect(incidents(events)).toEqual([
+          expect.objectContaining({ signal: "store.unavailable", action: "refuse", mode: "observe" }),
+        ]);
+      });
+
+      it("leaves other routes and ipLimit on their default during the same outage", async () => {
+        const { run } = setup({ store: failingStore(), ipLimit: { max: 1, per: "1m" } });
+
+        const plain = await run(request(route({ limit: { max: 5, per: "15m" } }), { token: "alice" }));
+        const explicit = await run(
+          request(route({ limit: { max: 5, per: "15m", onStoreFailure: "allow" } }), { token: "alice" }),
+        );
+        const unlimited = await run(request(route(), { token: "alice" }));
+
+        expect([plain.status, explicit.status, unlimited.status]).toEqual([200, 200, 200]);
+      });
+
+      it("keeps the normal 429 while the store works", async () => {
+        const { run, events } = setup();
+        const compiled = route({ limit: { max: 1, per: "1m", onStoreFailure: "refuse" } });
+
+        await run(request(compiled, { token: "alice" }));
+        const second = await run(request(compiled, { token: "alice" }));
+
+        expectError(second, 429, "rate_limited");
+        expect(incidents(events).map((incident) => incident.signal)).toEqual(["limit.exceeded"]);
+      });
     });
 
     it("spends at most storeTimeoutMs on the store per request", async () => {

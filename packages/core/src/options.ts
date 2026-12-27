@@ -15,6 +15,18 @@ export interface ResolvedRateLimit {
   windowMs: number;
 }
 
+/** What a route does when the store gives no verdict: let the request through, or answer 503. */
+export type OnStoreFailure = "allow" | "refuse";
+
+export interface RouteLimit extends RateLimit {
+  /** Default "allow". Not available on `ipLimit`: it covers every route, so refusing would take the whole API down. */
+  onStoreFailure?: OnStoreFailure;
+}
+
+export interface ResolvedRouteLimit extends ResolvedRateLimit {
+  onStoreFailure: OnStoreFailure;
+}
+
 /**
  * Turns an error thrown by a handler into a response: notFound(), a reply() with a 4xx status other
  * than 404, or undefined to keep the 500. Synchronous.
@@ -125,12 +137,26 @@ export function resolveCoreOptions(options: CoreOptions, adapterOptions: readonl
 
 /** Validates a `{ max, per }` limit. `name` only appears in error messages, for example "ipLimit". */
 export function resolveRateLimit(value: unknown, name: string): ResolvedRateLimit {
+  return parseRateLimit(value, name, ["max", "per"], "max and per");
+}
+
+/** Validates the `limit` rule of a route: `{ max, per }` and `onStoreFailure`. */
+export function resolveRouteLimit(value: unknown, name: string): ResolvedRouteLimit {
+  const limit = parseRateLimit(value, name, ["max", "per", "onStoreFailure"], "max, per or onStoreFailure");
+  const { onStoreFailure = "allow" } = value as { onStoreFailure?: unknown };
+  if (onStoreFailure !== "allow" && onStoreFailure !== "refuse") {
+    throw new Error(`egide: ${name}.onStoreFailure must be "allow" or "refuse"`);
+  }
+  return { ...limit, onStoreFailure };
+}
+
+function parseRateLimit(value: unknown, name: string, keys: readonly string[], expected: string): ResolvedRateLimit {
   if (!isRecord(value)) {
     throw new Error(`egide: ${name} must be an object with max and per`);
   }
-  const unknownKey = Object.keys(value).find((key) => key !== "max" && key !== "per");
+  const unknownKey = Object.keys(value).find((key) => !keys.includes(key));
   if (unknownKey !== undefined) {
-    throw new Error(`egide: ${name} has an unknown key "${unknownKey}", expected max and per`);
+    throw new Error(`egide: ${name} has an unknown key "${unknownKey}", expected ${expected}`);
   }
   return {
     max: parsePositiveInteger(value.max, `${name}.max`),

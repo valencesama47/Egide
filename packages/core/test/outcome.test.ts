@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { emptyOutcome, errorOutcome, jsonOutcome, notFoundOutcome, rateLimitedOutcome } from "../src/outcome.js";
+import {
+  emptyOutcome,
+  errorOutcome,
+  jsonOutcome,
+  notFoundOutcome,
+  rateLimitedOutcome,
+  unavailableOutcome,
+} from "../src/outcome.js";
 
 const JSON_TYPE = "application/json; charset=utf-8";
 
@@ -53,6 +60,16 @@ describe("outcomes", () => {
     expect(outcome.status).toBe(429);
     expect(outcome.headers).toEqual({ "Content-Type": JSON_TYPE, "Content-Length": "24", "Retry-After": seconds });
     expect(outcome.body?.toString()).toBe('{"error":"rate_limited"}');
+  });
+
+  it("answers 503 with a Retry-After that follows the rules of a 429", () => {
+    const outcome = unavailableOutcome(2_000);
+
+    expect(outcome.status).toBe(503);
+    expect(outcome.headers).toEqual({ "Content-Type": JSON_TYPE, "Content-Length": "23", "Retry-After": "2" });
+    expect(outcome.body?.toString()).toBe('{"error":"unavailable"}');
+    expect(unavailableOutcome(Number.NaN).headers["Retry-After"]).toBe("1");
+    expect(Object.isFrozen(outcome)).toBe(true);
   });
 
   it("serializes a JSON body after the reply headers", () => {

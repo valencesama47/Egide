@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveCoreOptions, resolveRateLimit, type CoreOptions } from "../src/options.js";
+import { resolveCoreOptions, resolveRateLimit, resolveRouteLimit, type CoreOptions } from "../src/options.js";
 import type { Store } from "../src/types.js";
 
 const store: Store = {
@@ -187,6 +187,32 @@ describe("resolveCoreOptions", () => {
     expect(resolveCoreOptions(valid).mapError).toBeUndefined();
     expect(() => resolveCoreOptions(withOption("mapError", { 409: "conflict" }))).toThrow(
       "egide: mapError must be a function",
+    );
+  });
+});
+
+describe("resolveRouteLimit", () => {
+  it("defaults onStoreFailure to allow", () => {
+    expect(resolveRouteLimit({ max: 5, per: "15m" }, "limit")).toEqual({
+      max: 5,
+      windowMs: 900_000,
+      onStoreFailure: "allow",
+    });
+  });
+
+  it.each([["allow"], ["refuse"]])("accepts onStoreFailure %j", (onStoreFailure) => {
+    expect(resolveRouteLimit({ max: 5, per: "15m", onStoreFailure }, "limit")).toMatchObject({ onStoreFailure });
+  });
+
+  it.each([["deny"], [true], [null], [""]])("refuses onStoreFailure %j", (onStoreFailure) => {
+    expect(() => resolveRouteLimit({ max: 5, per: "15m", onStoreFailure }, "limit")).toThrow(
+      'egide: limit.onStoreFailure must be "allow" or "refuse"',
+    );
+  });
+
+  it("refuses the option on ipLimit, which covers every route", () => {
+    expect(() => resolveRateLimit({ max: 5, per: "15m", onStoreFailure: "refuse" }, "ipLimit")).toThrow(
+      'egide: ipLimit has an unknown key "onStoreFailure", expected max and per',
     );
   });
 });

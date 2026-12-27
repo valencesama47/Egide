@@ -33,7 +33,21 @@ What Egide 0.1 does not do, or does in a way that may surprise you. The limits o
 
 ## When the store fails
 
-If a store of your own fails or is too slow, Egide logs `store.unavailable` and goes on **without rate limits and scores** until it answers again. After a failure, it waits 2 seconds before trying the store again. Validation and `who` still apply. Refusing requests instead would turn a store failure into a failure of your API.
+If a store of your own fails or is too slow, Egide logs `store.unavailable` and goes on **without rate limits and scores** until it answers again. After a failure, it waits 2 seconds before trying the store again. Validation and `who` still apply. Refusing every request would turn a store failure into a failure of your API.
+
+For a route where the limit is the main defense, such as a login, a password reset or a code check, an outage is a window of unlimited guesses. Add `onStoreFailure: "refuse"` to its limit:
+
+```ts
+guard.post("/login", {
+  input: { body: LoginBody },
+  who: "public",
+  limit: { max: 5, per: "15m", onStoreFailure: "refuse" },
+}, handler);
+```
+
+While the store has no answer, that route replies 503 `{"error":"unavailable"}` with `Retry-After: 2`, before the body is read and before `who` runs. Other routes keep the default. Each refusal logs an incident with the signal `store.unavailable` and the action `refuse`, so it is not confused with a 429. It adds nothing to the score of the caller, who did nothing wrong. In `observe` mode the incident is logged and the request goes on.
+
+`ipLimit` has no such option: it covers every route, so refusing would take the whole API down with the store. A store value that Egide cannot read counts as a failure too.
 
 ## `hashKey` and personal data
 

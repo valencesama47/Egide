@@ -1,4 +1,4 @@
-import { resolveRateLimit, type RateLimit, type ResolvedRateLimit } from "./options.js";
+import { resolveRouteLimit, type ResolvedRouteLimit, type RouteLimit } from "./options.js";
 import type { InferInput, InputSchema } from "./schema/infer.js";
 import { assertStrictSchema, topLevelKeys, type InputSlot } from "./schema/strict-check.js";
 import type { Actor } from "./types.js";
@@ -24,7 +24,7 @@ export interface RouteRules<
    */
   input?: { params?: P; query?: Q; body?: B };
   who: W;
-  limit?: RateLimit;
+  limit?: RouteLimit;
 }
 
 /**
@@ -89,7 +89,7 @@ interface CompiledRouteBase<U extends Actor> {
   readonly paramNames: readonly string[];
   /** An undefined schema means no data is accepted in that slot. */
   readonly schemas: RouteSchemas;
-  readonly limit: ResolvedRateLimit | undefined;
+  readonly limit: ResolvedRouteLimit | undefined;
   /** May return a non-promise or throw synchronously when written in JavaScript. */
   readonly handler: (ctx: { user: U | null; input: RouteInput }) => unknown;
 }
@@ -129,7 +129,7 @@ export function defineRoute<U extends Actor = Actor>(definition: RouteDefinition
     routeId,
     paramNames,
     schemas,
-    limit: rules.limit === undefined ? undefined : Object.freeze(resolveRateLimit(rules.limit, `${routeId}: limit`)),
+    limit: rules.limit === undefined ? undefined : Object.freeze(resolveRouteLimit(rules.limit, `${routeId}: limit`)),
     handler: handler as CompiledRouteBase<U>["handler"],
   };
   return Object.freeze(

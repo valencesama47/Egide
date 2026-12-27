@@ -7,7 +7,7 @@ export interface Outcome {
   readonly body: Buffer | undefined;
 }
 
-export type ErrorCode = "invalid_input" | "unauthenticated" | "forbidden" | "not_found" | "rate_limited" | "internal";
+export type ErrorCode = "invalid_input" | "unauthenticated" | "forbidden" | "not_found" | "rate_limited" | "unavailable" | "internal";
 
 interface SerializedError {
   readonly status: number;
@@ -26,6 +26,7 @@ const ERRORS: Readonly<Record<ErrorCode, SerializedError>> = Object.freeze({
   forbidden: serializeError(403, "forbidden"),
   not_found: serializeError(404, "not_found"),
   rate_limited: serializeError(429, "rate_limited"),
+  unavailable: serializeError(503, "unavailable"),
   internal: serializeError(500, "internal"),
 });
 
@@ -38,7 +39,7 @@ export function notFoundOutcome(): Outcome {
 }
 
 /** For adapters too, which answer failures outside the pipeline with the same bytes. */
-export function errorOutcome(code: Exclude<ErrorCode, "rate_limited">): Outcome {
+export function errorOutcome(code: Exclude<ErrorCode, "rate_limited" | "unavailable">): Outcome {
   const { status, body, headers } = ERRORS[code];
   return freezeOutcome(status, headers, copy(body));
 }
@@ -48,7 +49,15 @@ export function errorOutcome(code: Exclude<ErrorCode, "rate_limited">): Outcome 
  * window.
  */
 export function rateLimitedOutcome(retryAfterMs: number): Outcome {
-  const { status, body, headers } = ERRORS.rate_limited;
+  return retryAfterOutcome(ERRORS.rate_limited, retryAfterMs);
+}
+
+/** A route that refuses rather than run without its limit. Same Retry-After rules as a 429. */
+export function unavailableOutcome(retryAfterMs: number): Outcome {
+  return retryAfterOutcome(ERRORS.unavailable, retryAfterMs);
+}
+
+function retryAfterOutcome({ status, body, headers }: SerializedError, retryAfterMs: number): Outcome {
   const seconds = Number.isFinite(retryAfterMs) ? Math.max(1, Math.ceil(retryAfterMs / 1000)) : 1;
   return freezeOutcome(status, Object.freeze({ ...headers, "Retry-After": String(seconds) }), copy(body));
 }

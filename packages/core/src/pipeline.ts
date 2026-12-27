@@ -3,12 +3,19 @@ import { hashActor, hashIp } from "./hash.js";
 import { validateInput, type BodyResult, type InputCheck, type InputFailure } from "./input.js";
 import { ipRateKey, resolveClientIp } from "./ip.js";
 import { createSafeLog, type LogEvent } from "./logger.js";
-import type { ResolvedCoreOptions, ResolvedRateLimit } from "./options.js";
-import { emptyOutcome, errorOutcome, jsonOutcome, rateLimitedOutcome, type Outcome } from "./outcome.js";
+import type { OnStoreFailure, ResolvedCoreOptions, ResolvedRateLimit } from "./options.js";
+import {
+  emptyOutcome,
+  errorOutcome,
+  jsonOutcome,
+  rateLimitedOutcome,
+  unavailableOutcome,
+  type Outcome,
+} from "./outcome.js";
 import { readReply } from "./reply.js";
 import type { CompiledRoute, RouteInput } from "./route.js";
-import type { RequestStore, StoreGuard, StoreResult } from "./store/store-guard.js";
-import type { Actor, Incident } from "./types.js";
+import { COOL_DOWN_MS, type RequestStore, type StoreGuard, type StoreResult } from "./store/store-guard.js";
+import type { Actor, Incident, Signal } from "./types.js";
 import { createWarning } from "./warning.js";
 
 /** One request as the adapter sees it, before any check. `R` is the framework's own request type. */
@@ -125,7 +132,7 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
 
   // Before identify, which may hit the database, so floods of bad tokens are slowed down too.
   async function limitIp(ctx: RequestContext<R, U>): Promise<Outcome | undefined> {
-    return ipLimit === undefined ? undefined : applyLimit(ctx, "ip", `ip:${ipHashOf(ctx)}`, ipLimit);
+    return ipLimit === undefined ? undefined : applyLimit(ctx, "ip", `ip:${ipHashOf(ctx)}`, ipLimit, "allow");
   }
 
   // No isolation check: nothing isolates an actor yet, and with a network store the check would
@@ -149,7 +156,10 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
   // Before validation, so invalid attempts count against the limit too.
   async function limitRoute(ctx: RequestContext<R, U>): Promise<Outcome | undefined> {
     const { routeId, limit } = ctx.request.route;
-    return limit === undefined ? undefined : applyLimit(ctx, "route", `rl:${routeId}:${scoreActor(ctx)}`, limit);
+    if (limit === undefined) {
+      return undefined;
+    }
+    return applyLimit(ctx, "route", `rl:${routeId}:${scoreActor(ctx)}`, limit, limit.onStoreFailure);
   }
 
   async function applyLimit(
@@ -157,13 +167,25 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
     name: "ip" | "route",
     key: string,
     limit: ResolvedRateLimit,
+    onStoreFailure: OnStoreFailure,
   ): Promise<Outcome | undefined> {
     const hit = readHit(await ctx.store.hit(key, limit.max, limit.windowMs));
-    if (hit === undefined || hit.allowed) {
+    if (hit === undefined) {
+      return onStoreFailure === "refuse" ? refuseWithoutStore(ctx) : undefined;
+    }
+    if (hit.allowed) {
       return undefined;
     }
     await report(ctx, "limit.exceeded", "block", { limit: name });
     return mode === "enforce" ? rateLimitedOutcome(hit.retryAfterMs) : undefined;
+  }
+
+  // The store gave no usable verdict, so a route that cannot run without its limit answers 503. No
+  // score is written: the store is what failed, and the caller did nothing. Retry-After is the
+  // circuit breaker's cool-down, the earliest moment the store is tried again.
+  function refuseWithoutStore(ctx: RequestContext<R, U>): Outcome | undefined {
+    emitIncident(ctx, "store.unavailable", "refuse", 0, { limit: "route" });
+    return mode === "enforce" ? unavailableOutcome(COOL_DOWN_MS) : undefined;
   }
 
   // Every validation failure answers the same 400, whatever the slot, so the response tells a
@@ -256,16 +278,25 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
     action: "log" | "block",
     details?: Pick<Incident, "limit"> | InputFailure,
   ): Promise<void> {
-    const actorHash = scoreActor(ctx);
-    const scored = await ctx.store.addScore(actorHash, POINTS[signal], HALF_LIFE_MS, scoreTtlMs);
+    const scored = await ctx.store.addScore(scoreActor(ctx), POINTS[signal], HALF_LIFE_MS, scoreTtlMs);
+    emitIncident(ctx, signal, action, scored.ok ? readScore(scored.value) : 0, details);
+  }
+
+  function emitIncident(
+    ctx: RequestContext<R, U>,
+    signal: Signal,
+    action: Incident["action"],
+    score: number,
+    details?: Pick<Incident, "limit"> | InputFailure,
+  ): void {
     emit({
       type: "incident",
       id: randomId(),
       at: timestamp(),
       route: ctx.request.route.routeId,
-      actorHash,
+      actorHash: scoreActor(ctx),
       signal,
-      score: scored.ok ? readScore(scored.value) : 0,
+      score,
       action,
       mode,
       ...details,

@@ -4,7 +4,13 @@ export interface Actor {
 
 export type Mode = "observe" | "enforce";
 
-export type Signal = "input.invalid" | "limit.exceeded" | "access.denied" | "budget.exceeded" | "trap.hit";
+export type Signal =
+  | "input.invalid"
+  | "limit.exceeded"
+  | "store.unavailable"
+  | "access.denied"
+  | "budget.exceeded"
+  | "trap.hit";
 
 export type Duration = `${number}${"s" | "m" | "h"}`;
 
@@ -16,10 +22,10 @@ export interface Incident {
   route: string;
   actorHash: string;
   signal: Signal;
-  /** Which limit was passed, `ipLimit` or the one of the route. Only set on limit.exceeded. */
+  /** Which limit was passed, `ipLimit` or the one of the route. Set on limit.exceeded, and on store.unavailable for a route limit. */
   limit?: "ip" | "route";
   score: number;
-  action: "log" | "slow" | "reauth" | "isolate" | "block";
+  action: "log" | "slow" | "reauth" | "isolate" | "block" | "refuse";
   mode: Mode;
 }
 

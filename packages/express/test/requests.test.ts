@@ -485,6 +485,27 @@ describe("store and client address", () => {
     expect(events).toEqual([{ type: "store.unavailable", at: expect.any(String) as string }]);
   });
 
+  it("answers 503 on a route with onStoreFailure: refuse, and 200 on the others, when the store fails", async () => {
+    const store = new MemoryStore();
+    store.hit = () => Promise.reject(new Error("down"));
+    const { egide, events } = setup({ store });
+    const handler = vi.fn(() => "ok");
+    egide.guard().get("/a", { who: "public", limit: { max: 1, per: "1m", onStoreFailure: "refuse" } }, handler);
+    egide.guard().get("/b", { who: "public", limit: { max: 1, per: "1m" } }, handler);
+    const { url } = await start(egide);
+
+    const refused = await fetch(`${url}/a`);
+    const allowed = await fetch(`${url}/b`);
+
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get("retry-after")).toBe("2");
+    expect(await refused.json()).toEqual({ error: "unavailable" });
+    expect(allowed.status).toBe(200);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(events.map((event) => event.type)).toEqual(["store.unavailable", "incident"]);
+    expect(events[1]).toMatchObject({ signal: "store.unavailable", action: "refuse", limit: "route" });
+  });
+
   it("warns once when requests come through a Unix socket", async () => {
     const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
     onTestFinished(() => {
