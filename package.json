@@ -16,7 +16,7 @@
   "scripts": {
     "build": "tsc -b",
     "clean": "tsc -b --clean",
-    "typecheck": "tsc -b && tsc -p packages/core/test && tsc -p packages/express/test && tsc -p packages/eslint-plugin/test && tsc -p examples/bank-api && tsc -p scripts",
+    "typecheck": "tsc -b && tsc -p packages/core/test && tsc -p packages/express/test && tsc -p packages/eslint-plugin/test && tsc -p examples/bank-api && tsc -p examples/redis-store && tsc -p scripts",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run --coverage",
     "bench": "node packages/express/test/bench/http-overhead.ts",

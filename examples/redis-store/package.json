@@ -1,0 +1,14 @@
+{
+  "name": "egide-example-redis-store",
+  "private": true,
+  "description": "Redis implementation of the Egide Store, as a starting point for your own",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@egide-js/core": "workspace:^",
+    "ioredis": "^5.11.1"
+  }
+}
