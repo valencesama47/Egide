@@ -20,7 +20,7 @@ What Egide 0.1 does not do, or does in a way that may surprise you. The limits o
 
 - A route without `limit` is only covered by `ipLimit`, and by nothing if you did not set it.
 - On a public route such as a login or a password reset, a route limit counts a signed-in caller per account, not per IP address. Someone with eight accounts gets eight times the limit to guess passwords. Set `ipLimit` as well, which counts every request of an IP address.
-- Windows are fixed. With `max: 60, per: "1m"`, a client can send 60 requests at the end of a window and 60 at the start of the next.
+- A limit is a burst of `max` that refills one request every `per / max` (GCRA). With `max: 60, per: "1m"`, a client can send 60 requests at once, then one per second. Two windows can no longer be added up at their boundary: never more than `max` at the same instant. Over a longer time the bound is `max + t * max / per` in any interval of `t`, so up to `2 * max - 1` in one `per` for a client that spends its burst, waits, and spends what has refilled. With `max: 5, per: "15m"`, that is 5 guesses at once, then one every 3 minutes.
 - IPv6 addresses count by /64 block. A customer with a larger block, such as a /56, can use 256 separate limits.
 - People behind one company or mobile network may share an IP address. Keep `ipLimit` high and use route limits, which count per user once identified.
 - An app that listens on a Unix socket sees no IP address, so all clients share one `ipLimit` and all anonymous callers one route limit, whatever `trustProxy` is. Node.js prints a warning.

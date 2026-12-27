@@ -1,4 +1,4 @@
-import type { Store } from "../types.js";
+import type { HitResult, Store } from "../types.js";
 import { MemoryStore } from "./memory-store.js";
 import { parseStore, STORE_METHODS } from "./store-shape.js";
 
@@ -6,7 +6,7 @@ export type StoreResult<T> = { readonly ok: true; readonly value: T } | { readon
 
 /** The store methods for one request. A failure, timeout or open circuit gives `{ ok: false }`, never a rejection. */
 export interface RequestStore {
-  hit(key: string, windowMs: number): Promise<StoreResult<{ count: number; resetMs: number }>>;
+  hit(key: string, max: number, windowMs: number): Promise<StoreResult<HitResult>>;
   addScore(actor: string, points: number, halfLifeMs: number, ttlMs: number): Promise<StoreResult<number>>;
   getScore(actor: string, halfLifeMs: number): Promise<StoreResult<number>>;
   isolate(actor: string, ttlMs: number): Promise<StoreResult<undefined>>;
@@ -125,7 +125,7 @@ export function createStoreGuard(store: Store, options: StoreGuardOptions): Stor
     forRequest(): RequestStore {
       const budget = new RequestBudget(timeoutMs, now);
       return {
-        hit: (key, windowMs) => call(budget, () => store.hit(key, windowMs)),
+        hit: (key, max, windowMs) => call(budget, () => store.hit(key, max, windowMs)),
         addScore: (actor, points, halfLifeMs, ttlMs) =>
           call(budget, () => store.addScore(actor, points, halfLifeMs, ttlMs)),
         getScore: (actor, halfLifeMs) => call(budget, () => store.getScore(actor, halfLifeMs)),

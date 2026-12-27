@@ -3,6 +3,7 @@ import { z } from "zod";
 import { hashActor, hashIp } from "../src/hash.js";
 import type { BodyResult } from "../src/input.js";
 import { createJsonLogger, type LogEvent } from "../src/logger.js";
+import type { HitResult } from "../src/types.js";
 import { resolveCoreOptions, type MapError, type RateLimit } from "../src/options.js";
 import { notFoundOutcome, type Outcome } from "../src/outcome.js";
 import { createPipeline, type PipelineConfig, type PipelineRequest } from "../src/pipeline.js";
@@ -852,11 +853,12 @@ describe("createPipeline", () => {
       for (let index = 0; index < 5; index++) {
         expect((await run(request(compiled, { token: "alice" }))).status).toBe(200);
       }
-      vi.advanceTimersByTime(30_500);
+      // One request is refilled every 12 s, so 6.5 s are left after 5.5 s.
+      vi.advanceTimersByTime(5_500);
       const sixth = await run(request(compiled, { token: "alice" }));
 
       expectError(sixth, 429, "rate_limited");
-      expect(sixth.headers["Retry-After"]).toBe("30");
+      expect(sixth.headers["Retry-After"]).toBe("7");
       expect(Object.keys(sixth.headers).toSorted()).toEqual(["Content-Length", "Content-Type", "Retry-After"]);
       expect(incidents(events)).toEqual([
         {
@@ -970,11 +972,11 @@ describe("createPipeline", () => {
       expect((await run(request(compiled, { ip: undefined }))).status).toBe(429);
     });
 
-    it.each([[undefined], [null], [5], [{ count: "9" }], [{ count: Number.NaN }], [{ count: Infinity }]])(
+    it.each([[undefined], [null], [5], [{}], [{ allowed: "false" }], [{ allowed: 0 }], [{ count: 9, resetMs: 1_000 }]])(
       "fails open on a store whose hit answers %j",
       async (value) => {
         const store = new MemoryStore();
-        vi.spyOn(store, "hit").mockResolvedValue(value as unknown as { count: number; resetMs: number });
+        vi.spyOn(store, "hit").mockResolvedValue(value as HitResult);
         const { run, events } = setup({ store, ipLimit: { max: 1, per: "1m" } });
         const compiled = route({ limit: { max: 1, per: "1m" } });
 
@@ -986,9 +988,9 @@ describe("createPipeline", () => {
       },
     );
 
-    it("sends Retry-After: 1 when the store answers a reset that is not a number", async () => {
+    it("sends Retry-After: 1 when the store answers a retry that is not a number", async () => {
       const store = new MemoryStore();
-      vi.spyOn(store, "hit").mockResolvedValue({ count: 9, resetMs: "60000" as unknown as number });
+      vi.spyOn(store, "hit").mockResolvedValue({ allowed: false, retryAfterMs: "60000" as unknown as number });
       const { run } = setup({ store, ipLimit: { max: 1, per: "1m" } });
 
       const outcome = await run(request(route(), { token: "alice" }));
@@ -1221,10 +1223,10 @@ describe("createPipeline", () => {
     it("answers 500 when a store result has a throwing getter, before the body is read", async () => {
       const store = new MemoryStore();
       const hit = {
-        get count(): number {
+        get allowed(): boolean {
           throw new Error("getter");
         },
-        resetMs: 1_000,
+        retryAfterMs: 1_000,
       };
       vi.spyOn(store, "hit").mockResolvedValue(hit);
       const { run, events } = setup({ store, ipLimit: { max: 1, per: "1m" } });

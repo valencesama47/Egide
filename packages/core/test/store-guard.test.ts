@@ -19,7 +19,7 @@ function slowStore(delayMs: number): Store & { fail: boolean } {
     });
   const store = {
     fail: false,
-    hit: (): Promise<Hit> => settle({ count: 1, resetMs: 1_000 }),
+    hit: (): Promise<Hit> => settle({ allowed: true, retryAfterMs: 0 }),
     addScore: (_actor: string, points: number): Promise<number> => settle(points),
     getScore: (): Promise<number> => settle(7),
     isolate: (): Promise<void> => settle(undefined),
@@ -93,7 +93,7 @@ describe("createStoreGuard", () => {
 
   it("passes every call through to the store", async () => {
     const requestStore = createStoreGuard(slowStore(5), guardOptions()).forRequest();
-    await expect(settle(requestStore.hit("ip:a", 1_000))).resolves.toEqual({ ok: true, value: { count: 1, resetMs: 1_000 } });
+    await expect(settle(requestStore.hit("ip:a", 5, 1_000))).resolves.toEqual({ ok: true, value: { allowed: true, retryAfterMs: 0 } });
     await expect(settle(requestStore.addScore("actor", 5, 1_000, 1_000))).resolves.toEqual({ ok: true, value: 5 });
     await expect(settle(requestStore.getScore("actor", 1_000))).resolves.toEqual({ ok: true, value: 7 });
     await expect(settle(requestStore.isolate("actor", 1_000))).resolves.toEqual({ ok: true, value: undefined });
@@ -105,13 +105,13 @@ describe("createStoreGuard", () => {
       const onUnavailable = vi.fn<() => void>();
       const guard = createStoreGuard(slowStore(30), guardOptions({ onUnavailable }));
       const requestStore = guard.forRequest();
-      await expect(settle(requestStore.hit("ip:a", 1_000))).resolves.toMatchObject({ ok: true });
+      await expect(settle(requestStore.hit("ip:a", 5, 1_000))).resolves.toMatchObject({ ok: true });
       const second = requestStore.getScore("actor", 1_000);
       await vi.advanceTimersByTimeAsync(20);
       await expect(second).resolves.toEqual({ ok: false });
       // 20 ms is less than half the budget: the timeout says nothing about the store.
       expect(onUnavailable).not.toHaveBeenCalled();
-      await expect(settle(guard.forRequest().hit("ip:a", 1_000))).resolves.toMatchObject({ ok: true });
+      await expect(settle(guard.forRequest().hit("ip:a", 5, 1_000))).resolves.toMatchObject({ ok: true });
     });
 
     it("fails a call at once when the budget is spent", async () => {
@@ -119,7 +119,7 @@ describe("createStoreGuard", () => {
       const hit = vi.spyOn(store, "hit");
       const requestStore = createStoreGuard(store, guardOptions()).forRequest();
       await expect(settle(requestStore.getScore("actor", 1_000))).resolves.toEqual({ ok: false });
-      await expect(requestStore.hit("ip:a", 1_000)).resolves.toEqual({ ok: false });
+      await expect(requestStore.hit("ip:a", 5, 1_000)).resolves.toEqual({ ok: false });
       expect(hit).not.toHaveBeenCalled();
     });
 
@@ -132,14 +132,14 @@ describe("createStoreGuard", () => {
         { ok: true, value: 7 },
       ]);
       // 20 ms left: a 30 ms call now times out.
-      const third = requestStore.hit("ip:a", 1_000);
+      const third = requestStore.hit("ip:a", 5, 1_000);
       await vi.advanceTimersByTimeAsync(20);
       await expect(third).resolves.toEqual({ ok: false });
     });
 
     it("does not count time spent outside store calls", async () => {
       const requestStore = createStoreGuard(slowStore(30), guardOptions()).forRequest();
-      await settle(requestStore.hit("ip:a", 1_000));
+      await settle(requestStore.hit("ip:a", 5, 1_000));
       // A slow identify() between two store calls.
       vi.advanceTimersByTime(500);
       const second = requestStore.getScore("actor", 1_000);
@@ -151,13 +151,13 @@ describe("createStoreGuard", () => {
 
     it("gives each request its own budget", async () => {
       const guard = createStoreGuard(slowStore(30), guardOptions());
-      await settle(guard.forRequest().hit("ip:a", 1_000));
-      await expect(settle(guard.forRequest().hit("ip:a", 1_000))).resolves.toMatchObject({ ok: true });
+      await settle(guard.forRequest().hit("ip:a", 5, 1_000));
+      await expect(settle(guard.forRequest().hit("ip:a", 5, 1_000))).resolves.toMatchObject({ ok: true });
     });
 
     it("clears the timer when the store answers in time", async () => {
       const requestStore = createStoreGuard(slowStore(10), guardOptions()).forRequest();
-      const result = requestStore.hit("ip:a", 1_000);
+      const result = requestStore.hit("ip:a", 5, 1_000);
       await vi.advanceTimersByTimeAsync(10);
       await expect(result).resolves.toMatchObject({ ok: true });
       expect(vi.getTimerCount()).toBe(0);
@@ -166,7 +166,7 @@ describe("createStoreGuard", () => {
     it("creates no timer for a MemoryStore", async () => {
       const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
       const requestStore = createStoreGuard(new MemoryStore(), guardOptions()).forRequest();
-      await expect(requestStore.hit("ip:a", 1_000)).resolves.toEqual({ ok: true, value: { count: 1, resetMs: 1_000 } });
+      await expect(requestStore.hit("ip:a", 5, 1_000)).resolves.toEqual({ ok: true, value: { allowed: true, retryAfterMs: 0 } });
       await expect(requestStore.addScore("actor", 5, 1_000, 1_000)).resolves.toEqual({ ok: true, value: 5 });
       await expect(requestStore.isolate("actor", 1_000)).resolves.toEqual({ ok: true, value: undefined });
       await expect(requestStore.isIsolated("actor")).resolves.toEqual({ ok: true, value: true });
@@ -178,7 +178,7 @@ describe("createStoreGuard", () => {
       store.hit = store.hit.bind(store);
       const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
       const requestStore = createStoreGuard(store, guardOptions()).forRequest();
-      await expect(requestStore.hit("ip:a", 1_000)).resolves.toMatchObject({ ok: true });
+      await expect(requestStore.hit("ip:a", 5, 1_000)).resolves.toMatchObject({ ok: true });
       expect(setTimeoutSpy).toHaveBeenCalledOnce();
     });
 
@@ -186,7 +186,7 @@ describe("createStoreGuard", () => {
       class SlowMemoryStore extends MemoryStore {}
       const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
       const requestStore = createStoreGuard(new SlowMemoryStore(), guardOptions()).forRequest();
-      await expect(requestStore.hit("ip:a", 1_000)).resolves.toMatchObject({ ok: true });
+      await expect(requestStore.hit("ip:a", 5, 1_000)).resolves.toMatchObject({ ok: true });
       expect(setTimeoutSpy).toHaveBeenCalledOnce();
       expect(vi.getTimerCount()).toBe(0);
     });
@@ -197,7 +197,7 @@ describe("createStoreGuard", () => {
       const store = slowStore(5);
       store.fail = true;
       const requestStore = createStoreGuard(store, guardOptions()).forRequest();
-      await expect(settle(requestStore.hit("ip:a", 1_000))).resolves.toEqual({ ok: false });
+      await expect(settle(requestStore.hit("ip:a", 5, 1_000))).resolves.toEqual({ ok: false });
       expect(vi.getTimerCount()).toBe(0);
     });
 
@@ -209,7 +209,7 @@ describe("createStoreGuard", () => {
         },
       };
       const requestStore = createStoreGuard(store, guardOptions()).forRequest();
-      await expect(requestStore.hit("ip:a", 1_000)).resolves.toEqual({ ok: false });
+      await expect(requestStore.hit("ip:a", 5, 1_000)).resolves.toEqual({ ok: false });
     });
 
     it("turns a MemoryStore rejection into ok: false", async () => {
@@ -225,7 +225,7 @@ describe("createStoreGuard", () => {
       const store = slowStore(80);
       store.fail = true;
       const requestStore = createStoreGuard(store, guardOptions()).forRequest();
-      const result = requestStore.hit("ip:a", 1_000);
+      const result = requestStore.hit("ip:a", 5, 1_000);
       await vi.advanceTimersByTimeAsync(50);
       await expect(result).resolves.toEqual({ ok: false });
       // The late rejection must not surface as an unhandled rejection.
@@ -239,22 +239,22 @@ describe("createStoreGuard", () => {
       const hit = vi.spyOn(store, "hit");
       const guard = createStoreGuard(store, guardOptions());
       store.fail = true;
-      await settle(guard.forRequest().hit("ip:a", 1_000));
+      await settle(guard.forRequest().hit("ip:a", 5, 1_000));
       expect(hit).toHaveBeenCalledTimes(1);
 
       store.fail = false;
       await vi.advanceTimersByTimeAsync(1_990);
-      await expect(guard.forRequest().hit("ip:a", 1_000)).resolves.toEqual({ ok: false });
+      await expect(guard.forRequest().hit("ip:a", 5, 1_000)).resolves.toEqual({ ok: false });
       expect(hit).toHaveBeenCalledTimes(1);
 
       await vi.advanceTimersByTimeAsync(10);
-      const probe = guard.forRequest().hit("ip:a", 1_000);
+      const probe = guard.forRequest().hit("ip:a", 5, 1_000);
       // Only one probe at a time.
-      await expect(guard.forRequest().hit("ip:b", 1_000)).resolves.toEqual({ ok: false });
+      await expect(guard.forRequest().hit("ip:b", 5, 1_000)).resolves.toEqual({ ok: false });
       await expect(settle(probe)).resolves.toMatchObject({ ok: true });
       expect(hit).toHaveBeenCalledTimes(2);
 
-      await expect(settle(guard.forRequest().hit("ip:b", 1_000))).resolves.toMatchObject({ ok: true });
+      await expect(settle(guard.forRequest().hit("ip:b", 5, 1_000))).resolves.toMatchObject({ ok: true });
       expect(hit).toHaveBeenCalledTimes(3);
     });
 
@@ -263,15 +263,15 @@ describe("createStoreGuard", () => {
       const hit = vi.spyOn(store, "hit");
       const guard = createStoreGuard(store, guardOptions());
       store.fail = true;
-      await settle(guard.forRequest().hit("ip:a", 1_000));
+      await settle(guard.forRequest().hit("ip:a", 5, 1_000));
       vi.advanceTimersByTime(2_000);
-      await expect(settle(guard.forRequest().hit("ip:a", 1_000))).resolves.toEqual({ ok: false });
+      await expect(settle(guard.forRequest().hit("ip:a", 5, 1_000))).resolves.toEqual({ ok: false });
       expect(hit).toHaveBeenCalledTimes(2);
 
       store.fail = false;
-      await expect(guard.forRequest().hit("ip:a", 1_000)).resolves.toEqual({ ok: false });
+      await expect(guard.forRequest().hit("ip:a", 5, 1_000)).resolves.toEqual({ ok: false });
       vi.advanceTimersByTime(2_000);
-      await expect(settle(guard.forRequest().hit("ip:a", 1_000))).resolves.toMatchObject({ ok: true });
+      await expect(settle(guard.forRequest().hit("ip:a", 5, 1_000))).resolves.toMatchObject({ ok: true });
       expect(hit).toHaveBeenCalledTimes(3);
     });
 
@@ -281,14 +281,14 @@ describe("createStoreGuard", () => {
       const onUnavailable = vi.fn<() => void>();
       const guard = createStoreGuard(store, guardOptions({ onUnavailable }));
       store.fail = true;
-      await settle(guard.forRequest().hit("ip:a", 1_000));
+      await settle(guard.forRequest().hit("ip:a", 5, 1_000));
       store.fail = false;
       vi.advanceTimersByTime(2_000);
       hit.mockImplementationOnce(() => new Promise(() => undefined));
-      const probe = guard.forRequest().hit("ip:a", 1_000);
+      const probe = guard.forRequest().hit("ip:a", 5, 1_000);
       await vi.advanceTimersByTimeAsync(50);
       await expect(probe).resolves.toEqual({ ok: false });
-      await expect(guard.forRequest().hit("ip:a", 1_000)).resolves.toEqual({ ok: false });
+      await expect(guard.forRequest().hit("ip:a", 5, 1_000)).resolves.toEqual({ ok: false });
       expect(hit).toHaveBeenCalledTimes(2);
       expect(onUnavailable).toHaveBeenCalledOnce();
     });
@@ -299,13 +299,13 @@ describe("createStoreGuard", () => {
       const guard = createStoreGuard(store, guardOptions({ timeoutMs: 4_000 }));
       const resolveAfter = (ms: number): Promise<Hit> =>
         new Promise((resolve) => {
-          setTimeout(resolve, ms, { count: 1, resetMs: 1_000 });
+          setTimeout(resolve, ms, { allowed: true, retryAfterMs: 0 });
         });
       hit.mockImplementationOnce(() => resolveAfter(2_500));
       const slowRequest = guard.forRequest();
-      const slowCall = slowRequest.hit("ip:slow", 1_000);
+      const slowCall = slowRequest.hit("ip:slow", 5, 1_000);
       store.fail = true;
-      const failing = guard.forRequest().hit("ip:a", 1_000);
+      const failing = guard.forRequest().hit("ip:a", 5, 1_000);
       await vi.advanceTimersByTimeAsync(5);
       await expect(failing).resolves.toEqual({ ok: false });
       store.fail = false;
@@ -315,7 +315,7 @@ describe("createStoreGuard", () => {
       // The cool-down is over, but this request has 1.5 s of its 4 s left: no probe, no store call.
       await expect(slowRequest.getScore("actor", 1_000)).resolves.toEqual({ ok: false });
       expect(hit).toHaveBeenCalledTimes(2);
-      await expect(settle(guard.forRequest().hit("ip:b", 1_000))).resolves.toMatchObject({ ok: true });
+      await expect(settle(guard.forRequest().hit("ip:b", 5, 1_000))).resolves.toMatchObject({ ok: true });
       expect(hit).toHaveBeenCalledTimes(3);
     });
 
@@ -329,20 +329,20 @@ describe("createStoreGuard", () => {
             setTimeout(reject, 5_000, new Error("late"));
           }),
       );
-      const lateCall = guard.forRequest().hit("ip:late", 1_000);
+      const lateCall = guard.forRequest().hit("ip:late", 5, 1_000);
       store.fail = true;
-      const failing = guard.forRequest().hit("ip:a", 1_000);
+      const failing = guard.forRequest().hit("ip:a", 5, 1_000);
       await vi.advanceTimersByTimeAsync(5);
       await expect(failing).resolves.toEqual({ ok: false });
       store.fail = false;
       vi.advanceTimersByTime(2_000);
-      const probe = guard.forRequest().hit("ip:a", 1_000);
+      const probe = guard.forRequest().hit("ip:a", 5, 1_000);
       await vi.advanceTimersByTimeAsync(5);
       await expect(probe).resolves.toMatchObject({ ok: true });
       // The circuit is closed again when the call from before it opened finally fails.
       await vi.advanceTimersByTimeAsync(3_000);
       await expect(lateCall).resolves.toEqual({ ok: false });
-      const after = guard.forRequest().hit("ip:b", 1_000);
+      const after = guard.forRequest().hit("ip:b", 5, 1_000);
       await vi.advanceTimersByTimeAsync(5);
       await expect(after).resolves.toMatchObject({ ok: true });
       expect(hit).toHaveBeenCalledTimes(4);
@@ -352,8 +352,8 @@ describe("createStoreGuard", () => {
       const store = slowStore(60);
       const hit = vi.spyOn(store, "hit");
       const guard = createStoreGuard(store, guardOptions());
-      await settle(guard.forRequest().hit("ip:a", 1_000));
-      await expect(guard.forRequest().hit("ip:a", 1_000)).resolves.toEqual({ ok: false });
+      await settle(guard.forRequest().hit("ip:a", 5, 1_000));
+      await expect(guard.forRequest().hit("ip:a", 5, 1_000)).resolves.toEqual({ ok: false });
       expect(hit).toHaveBeenCalledTimes(1);
     });
 
@@ -361,13 +361,13 @@ describe("createStoreGuard", () => {
       const store = slowStore(5);
       const guard = createStoreGuard(store, guardOptions());
       store.fail = true;
-      const first = guard.forRequest().hit("ip:a", 1_000);
-      const second = guard.forRequest().hit("ip:b", 1_000);
+      const first = guard.forRequest().hit("ip:a", 5, 1_000);
+      const second = guard.forRequest().hit("ip:b", 5, 1_000);
       await vi.advanceTimersByTimeAsync(5);
       await Promise.all([first, second]);
       store.fail = false;
       vi.advanceTimersByTime(2_000);
-      await expect(settle(guard.forRequest().hit("ip:a", 1_000))).resolves.toMatchObject({ ok: true });
+      await expect(settle(guard.forRequest().hit("ip:a", 5, 1_000))).resolves.toMatchObject({ ok: true });
     });
 
     it("opens on a MemoryStore rejection without a timer", async () => {
@@ -375,11 +375,11 @@ describe("createStoreGuard", () => {
       const onUnavailable = vi.fn<() => void>();
       const guard = createStoreGuard(new MemoryStore(), guardOptions({ onUnavailable }));
       // An invalid argument is a caller bug: the store rejects and the guard treats it as a failure.
-      await expect(guard.forRequest().hit("ip:a", Number.NaN)).resolves.toEqual({ ok: false });
-      await expect(guard.forRequest().hit("ip:a", 1_000)).resolves.toEqual({ ok: false });
+      await expect(guard.forRequest().hit("ip:a", 5, Number.NaN)).resolves.toEqual({ ok: false });
+      await expect(guard.forRequest().hit("ip:a", 5, 1_000)).resolves.toEqual({ ok: false });
       expect(onUnavailable).toHaveBeenCalledOnce();
       vi.advanceTimersByTime(2_000);
-      await expect(guard.forRequest().hit("ip:a", 1_000)).resolves.toMatchObject({ ok: true });
+      await expect(guard.forRequest().hit("ip:a", 5, 1_000)).resolves.toMatchObject({ ok: true });
       expect(setTimeoutSpy).not.toHaveBeenCalled();
     });
 
@@ -387,11 +387,11 @@ describe("createStoreGuard", () => {
       const store = new MemoryStore();
       const hit = vi.spyOn(store, "hit").mockRejectedValueOnce(new Error("bug"));
       const guard = createStoreGuard(store, guardOptions());
-      await expect(guard.forRequest().hit("ip:a", 1_000)).resolves.toEqual({ ok: false });
-      await expect(guard.forRequest().hit("ip:a", 1_000)).resolves.toEqual({ ok: false });
+      await expect(guard.forRequest().hit("ip:a", 5, 1_000)).resolves.toEqual({ ok: false });
+      await expect(guard.forRequest().hit("ip:a", 5, 1_000)).resolves.toEqual({ ok: false });
       expect(hit).toHaveBeenCalledOnce();
       vi.advanceTimersByTime(2_000);
-      await expect(guard.forRequest().hit("ip:a", 1_000)).resolves.toMatchObject({ ok: true });
+      await expect(guard.forRequest().hit("ip:a", 5, 1_000)).resolves.toMatchObject({ ok: true });
     });
   });
 
@@ -401,16 +401,16 @@ describe("createStoreGuard", () => {
       store.fail = true;
       const onUnavailable = vi.fn<() => void>();
       const guard = createStoreGuard(store, guardOptions({ onUnavailable }));
-      await settle(guard.forRequest().hit("ip:a", 1_000));
+      await settle(guard.forRequest().hit("ip:a", 5, 1_000));
       const firstAlertAt = Date.now();
       // A failed probe every 2 s for just under a minute.
       while (Date.now() + 2_005 - firstAlertAt < 60_000) {
         vi.advanceTimersByTime(2_000);
-        await settle(guard.forRequest().hit("ip:a", 1_000));
+        await settle(guard.forRequest().hit("ip:a", 5, 1_000));
       }
       expect(onUnavailable).toHaveBeenCalledTimes(1);
       vi.advanceTimersByTime(2_000);
-      await settle(guard.forRequest().hit("ip:a", 1_000));
+      await settle(guard.forRequest().hit("ip:a", 5, 1_000));
       expect(Date.now() - firstAlertAt).toBeGreaterThanOrEqual(60_000);
       expect(onUnavailable).toHaveBeenCalledTimes(2);
     });
@@ -423,7 +423,7 @@ describe("createStoreGuard", () => {
         throw new Error("log sink down");
       });
       const requestStore = createStoreGuard(store, guardOptions({ onUnavailable })).forRequest();
-      await expect(settle(requestStore.hit("ip:a", 1_000))).resolves.toEqual({ ok: false });
+      await expect(settle(requestStore.hit("ip:a", 5, 1_000))).resolves.toEqual({ ok: false });
       expect(onUnavailable).toHaveBeenCalledOnce();
       expect(emitWarning).toHaveBeenCalledWith("egide: onUnavailable threw", { code: "EGIDE_ALERT_FAILED" });
     });

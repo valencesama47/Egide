@@ -23,8 +23,19 @@ export interface Incident {
   mode: Mode;
 }
 
+/** Verdict of one rate-limit check. `retryAfterMs` only matters when `allowed` is false. */
+export interface HitResult {
+  allowed: boolean;
+  /** Milliseconds until a request with the same key would pass. */
+  retryAfterMs: number;
+}
+
 export interface Store {
-  hit(key: string, windowMs: number): Promise<{ count: number; resetMs: number }>;
+  /**
+   * Counts one request against a limit of `max` per `windowMs`, with GCRA: the store keeps one
+   * timestamp per key, and a refused request leaves it unchanged.
+   */
+  hit(key: string, max: number, windowMs: number): Promise<HitResult>;
   addScore(actor: string, points: number, halfLifeMs: number, ttlMs: number): Promise<number>;
   getScore(actor: string, halfLifeMs: number): Promise<number>;
   isolate(actor: string, ttlMs: number): Promise<void>;

@@ -1,4 +1,4 @@
-import type { Store } from "../types.js";
+import type { HitResult, Store } from "../types.js";
 
 export interface MemoryStoreOptions {
   /** Total number of keys across rate counters, scores and isolations. Default 100 000. */
@@ -8,8 +8,8 @@ export interface MemoryStoreOptions {
 }
 
 interface CounterEntry {
-  readonly count: number;
-  readonly resetAt: number;
+  /** Theoretical arrival time of GCRA: when the key has no debt left. The entry is dead from then on. */
+  readonly tat: number;
 }
 
 interface ScoreEntry {
@@ -89,11 +89,12 @@ export class MemoryStore implements Store {
     return this.#counters.size + this.#scores.size + this.#isolations.size;
   }
 
-  hit(key: string, windowMs: number): Promise<{ count: number; resetMs: number }> {
+  hit(key: string, max: number, windowMs: number): Promise<HitResult> {
     return settle(() => {
       checkKey(key, "key");
+      checkPositiveInteger(max, "max");
       checkDuration(windowMs, "windowMs");
-      return this.#hit(key, windowMs);
+      return this.#hit(key, max, windowMs);
     });
   }
 
@@ -132,20 +133,29 @@ export class MemoryStore implements Store {
     });
   }
 
-  #hit(key: string, windowMs: number): { count: number; resetMs: number } {
+  /**
+   * GCRA. One request costs `interval = windowMs / max` of debt, and a key may owe at most `windowMs -
+   * interval`, which is a burst of `max`. A refused request does not add debt, so a client that keeps
+   * sending is let in again as soon as the debt allows it, never later.
+   */
+  #hit(key: string, max: number, windowMs: number): HitResult {
     const now = this.#now();
-    this.#counters.sweep((entry) => !(entry.resetAt > now));
+    this.#counters.sweep((entry) => !(entry.tat > now));
     const entry = this.#counters.get(key);
+    const interval = windowMs / max;
+    const tat = entry === undefined ? now : Math.max(entry.tat, now);
+    const excess = tat - now - (windowMs - interval);
+    if (entry !== undefined && excess > 0) {
+      // Written back so that a client in debt that keeps sending is the last one evicted.
+      this.#counters.write(key, entry);
+      // Whole milliseconds, as a Redis PTTL would give, so a Retry-After computed from it does not jitter.
+      return { allowed: false, retryAfterMs: Math.ceil(excess) };
+    }
     if (entry === undefined && this.#counters.size >= this.#counterCap) {
       this.#counters.deleteOldest();
     }
-    const next: CounterEntry =
-      entry !== undefined && entry.resetAt > now
-        ? { count: entry.count + 1, resetAt: entry.resetAt }
-        : { count: 1, resetAt: now + windowMs };
-    this.#counters.write(key, next);
-    // Whole milliseconds, as a Redis PTTL would give, so a Retry-After computed from it does not jitter.
-    return { count: next.count, resetMs: Math.ceil(next.resetAt - now) };
+    this.#counters.write(key, { tat: tat + interval });
+    return { allowed: true, retryAfterMs: 0 };
   }
 
   #addScore(actor: string, points: number, halfLifeMs: number, ttlMs: number): number {
@@ -262,6 +272,12 @@ function settle<T>(run: () => T): Promise<T> {
 function checkKey(value: unknown, name: string): void {
   if (typeof value !== "string") {
     throw new Error(`egide: ${name} must be a string`);
+  }
+}
+
+function checkPositiveInteger(value: unknown, name: string): void {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
+    throw new Error(`egide: ${name} must be a positive integer`);
   }
 }
 

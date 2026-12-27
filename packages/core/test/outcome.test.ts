@@ -47,8 +47,8 @@ describe("outcomes", () => {
     [-5, "1"],
     [Number.NaN, "1"],
     [Number.POSITIVE_INFINITY, "1"],
-  ])("sets Retry-After for a reset in %d ms to %s", (resetMs, seconds) => {
-    const outcome = rateLimitedOutcome(resetMs);
+  ])("sets Retry-After for a retry in %d ms to %s", (retryAfterMs, seconds) => {
+    const outcome = rateLimitedOutcome(retryAfterMs);
 
     expect(outcome.status).toBe(429);
     expect(outcome.headers).toEqual({ "Content-Type": JSON_TYPE, "Content-Length": "24", "Retry-After": seconds });
