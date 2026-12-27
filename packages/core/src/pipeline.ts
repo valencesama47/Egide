@@ -158,12 +158,12 @@ export function createPipeline<R, U extends Actor = Actor>(config: PipelineConfi
     key: string,
     limit: ResolvedRateLimit,
   ): Promise<Outcome | undefined> {
-    const hit = readHit(await ctx.store.hit(key, limit.windowMs));
-    if (hit === undefined || hit.count <= limit.max) {
+    const hit = readHit(await ctx.store.hit(key, limit.max, limit.windowMs));
+    if (hit === undefined || hit.allowed) {
       return undefined;
     }
     await report(ctx, "limit.exceeded", "block", { limit: name });
-    return mode === "enforce" ? rateLimitedOutcome(hit.resetMs) : undefined;
+    return mode === "enforce" ? rateLimitedOutcome(hit.retryAfterMs) : undefined;
   }
 
   // Every validation failure answers the same 400, whatever the slot, so the response tells a
@@ -388,19 +388,19 @@ function assertIdentity(value: unknown): asserts value is Actor | null {
   }
 }
 
-// Store values may come from a third-party store written in JavaScript. Only a finite count is
-// trusted; anything else fails open, like a store that is down. A numeric string is refused too, so
-// "9" > 5 cannot block by coercion.
-function readHit(result: StoreResult<unknown>): { count: number; resetMs: number } | undefined {
+// Store values may come from a third-party store written in JavaScript. Only a boolean verdict is
+// trusted; anything else fails open, like a store that is down. A truthy string or number is refused
+// too, so "false" cannot let a request through by coercion.
+function readHit(result: StoreResult<unknown>): { allowed: boolean; retryAfterMs: number } | undefined {
   if (!result.ok || typeof result.value !== "object" || result.value === null) {
     return undefined;
   }
-  const { count, resetMs } = result.value as { count?: unknown; resetMs?: unknown };
-  if (!isFiniteNumber(count)) {
+  const { allowed, retryAfterMs } = result.value as { allowed?: unknown; retryAfterMs?: unknown };
+  if (typeof allowed !== "boolean") {
     return undefined;
   }
-  // rateLimitedOutcome turns a reset of 0 into Retry-After: 1.
-  return { count, resetMs: isFiniteNumber(resetMs) ? resetMs : 0 };
+  // rateLimitedOutcome turns a retry of 0 into Retry-After: 1.
+  return { allowed, retryAfterMs: isFiniteNumber(retryAfterMs) ? retryAfterMs : 0 };
 }
 
 // Rounded to two decimals: decay gives long fractions that carry no information in a log.

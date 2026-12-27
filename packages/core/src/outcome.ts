@@ -47,9 +47,9 @@ export function errorOutcome(code: Exclude<ErrorCode, "rate_limited">): Outcome 
  * Retry-After is in whole seconds, rounded up and at least 1, so a client never retries inside the
  * window.
  */
-export function rateLimitedOutcome(resetMs: number): Outcome {
+export function rateLimitedOutcome(retryAfterMs: number): Outcome {
   const { status, body, headers } = ERRORS.rate_limited;
-  const seconds = Number.isFinite(resetMs) ? Math.max(1, Math.ceil(resetMs / 1000)) : 1;
+  const seconds = Number.isFinite(retryAfterMs) ? Math.max(1, Math.ceil(retryAfterMs / 1000)) : 1;
   return freezeOutcome(status, Object.freeze({ ...headers, "Retry-After": String(seconds) }), copy(body));
 }
 

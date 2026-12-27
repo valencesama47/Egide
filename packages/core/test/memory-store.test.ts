@@ -55,18 +55,7 @@ describe("MemoryStore options", () => {
   it("accepts no options", async () => {
     const store = new MemoryStore();
     expect(store.size).toBe(0);
-    const { resetMs } = await store.hit("ip:a", MINUTE);
-    expect(resetMs).toBeGreaterThan(MINUTE - 1_000);
-    expect(resetMs).toBeLessThanOrEqual(MINUTE);
-  });
-
-  it("rounds resetMs up to whole milliseconds", async () => {
-    const { store, advance } = createStore();
-    await store.hit("ip:a", MINUTE);
-    advance(0.25);
-    await expect(store.hit("ip:a", MINUTE)).resolves.toEqual({ count: 2, resetMs: MINUTE });
-    advance(0.75);
-    await expect(store.hit("ip:a", MINUTE)).resolves.toEqual({ count: 3, resetMs: MINUTE - 1 });
+    await expect(store.hit("ip:a", 5, MINUTE)).resolves.toEqual({ allowed: true, retryAfterMs: 0 });
   });
 
   it.each([[null], ["100"], [1]])("refuses %j as options", (options) => {
@@ -101,57 +90,187 @@ describe("MemoryStore options", () => {
 });
 
 describe("MemoryStore.hit", () => {
-  it("counts hits in a fixed window", async () => {
-    const { store, advance } = createStore();
-    await expect(store.hit("ip:a", MINUTE)).resolves.toEqual({ count: 1, resetMs: MINUTE });
-    advance(20_000);
-    await expect(store.hit("ip:a", MINUTE)).resolves.toEqual({ count: 2, resetMs: 40_000 });
-    advance(39_999);
-    await expect(store.hit("ip:a", MINUTE)).resolves.toEqual({ count: 3, resetMs: 1 });
+  it("lets in a burst of max, then refuses", async () => {
+    const { store } = createStore();
+    for (let i = 0; i < 3; i++) {
+      await expect(store.hit("ip:a", 3, MINUTE)).resolves.toEqual({ allowed: true, retryAfterMs: 0 });
+    }
+    await expect(store.hit("ip:a", 3, MINUTE)).resolves.toEqual({ allowed: false, retryAfterMs: 20_000 });
   });
 
-  it("restarts at 1 once the window has ended", async () => {
+  it("gives the exact time until the next request passes", async () => {
     const { store, advance } = createStore();
-    await store.hit("ip:a", MINUTE);
-    await store.hit("ip:a", MINUTE);
+    for (let i = 0; i < 3; i++) {
+      await store.hit("ip:a", 3, MINUTE);
+    }
+    advance(5_000);
+    await expect(store.hit("ip:a", 3, MINUTE)).resolves.toEqual({ allowed: false, retryAfterMs: 15_000 });
+    advance(14_999);
+    await expect(store.hit("ip:a", 3, MINUTE)).resolves.toEqual({ allowed: false, retryAfterMs: 1 });
+    advance(1);
+    await expect(store.hit("ip:a", 3, MINUTE)).resolves.toEqual({ allowed: true, retryAfterMs: 0 });
+  });
+
+  it("rounds retryAfterMs up to whole milliseconds", async () => {
+    const { store, advance } = createStore();
+    await store.hit("ip:a", 1, MINUTE);
+    advance(0.25);
+    await expect(store.hit("ip:a", 1, MINUTE)).resolves.toEqual({ allowed: false, retryAfterMs: MINUTE });
+    advance(0.75);
+    await expect(store.hit("ip:a", 1, MINUTE)).resolves.toEqual({ allowed: false, retryAfterMs: MINUTE - 1 });
+  });
+
+  it("does not let a refused request push the retry further away", async () => {
+    const { store, advance } = createStore();
+    await store.hit("ip:a", 1, MINUTE);
+    for (let i = 0; i < 100; i++) {
+      await store.hit("ip:a", 1, MINUTE);
+    }
     advance(MINUTE);
-    await expect(store.hit("ip:a", MINUTE)).resolves.toEqual({ count: 1, resetMs: MINUTE });
+    await expect(store.hit("ip:a", 1, MINUTE)).resolves.toEqual({ allowed: true, retryAfterMs: 0 });
+  });
+
+  it("refills one request every window / max", async () => {
+    const { store, advance } = createStore();
+    for (let i = 0; i < 5; i++) {
+      await store.hit("ip:a", 5, MINUTE);
+    }
+    await expect(store.hit("ip:a", 5, MINUTE)).resolves.toMatchObject({ allowed: false });
+    advance(12_000);
+    await expect(store.hit("ip:a", 5, MINUTE)).resolves.toMatchObject({ allowed: true });
+    await expect(store.hit("ip:a", 5, MINUTE)).resolves.toMatchObject({ allowed: false });
+  });
+
+  it("forgets a key whose debt is paid", async () => {
+    const { store, advance } = createStore();
+    await store.hit("ip:a", 2, MINUTE);
+    await store.hit("ip:a", 2, MINUTE);
+    advance(MINUTE);
+    await expect(store.hit("ip:a", 2, MINUTE)).resolves.toEqual({ allowed: true, retryAfterMs: 0 });
+    await expect(store.hit("ip:a", 2, MINUTE)).resolves.toEqual({ allowed: true, retryAfterMs: 0 });
+    await expect(store.hit("ip:a", 2, MINUTE)).resolves.toMatchObject({ allowed: false });
   });
 
   it("keeps keys apart", async () => {
     const { store } = createStore();
-    await store.hit("ip:a", MINUTE);
-    await expect(store.hit("ip:b", MINUTE)).resolves.toMatchObject({ count: 1 });
+    await store.hit("ip:a", 1, MINUTE);
+    await expect(store.hit("ip:b", 1, MINUTE)).resolves.toMatchObject({ allowed: true });
   });
 
   it("evicts the least recently written counter when full", async () => {
     // 8 keys: 6 counters, 2 actor entries.
     const { store } = createStore({ maxKeys: 8 });
     for (const key of ["a", "b", "c", "d", "e", "f"]) {
-      await store.hit(key, MINUTE);
+      await store.hit(key, 2, MINUTE);
     }
-    await store.hit("a", MINUTE);
-    await store.hit("g", MINUTE);
+    await store.hit("a", 2, MINUTE);
+    await store.hit("g", 2, MINUTE);
     expect(store.size).toBe(6);
-    // "b" was the oldest write, "a" was refreshed.
-    await expect(store.hit("b", MINUTE)).resolves.toMatchObject({ count: 1 });
-    await expect(store.hit("a", MINUTE)).resolves.toMatchObject({ count: 3 });
+    // "b" was the oldest write, so its debt is gone and it passes twice. "a" was refreshed and is full.
+    await expect(store.hit("b", 2, MINUTE)).resolves.toMatchObject({ allowed: true });
+    await expect(store.hit("b", 2, MINUTE)).resolves.toMatchObject({ allowed: true });
+    await expect(store.hit("a", 2, MINUTE)).resolves.toMatchObject({ allowed: false });
+  });
+
+  it("keeps a refused counter among the recent ones", async () => {
+    const { store } = createStore({ maxKeys: 8 });
+    await store.hit("limited", 1, MINUTE);
+    for (const key of ["a", "b", "c", "d", "e"]) {
+      await store.hit(key, 1, MINUTE);
+    }
+    await store.hit("limited", 1, MINUTE);
+    await store.hit("f", 1, MINUTE);
+    await expect(store.hit("limited", 1, MINUTE)).resolves.toMatchObject({ allowed: false });
   });
 
   it("sweeps expired counters a few at a time on writes", async () => {
     const { store, advance } = createStore();
     for (let i = 0; i < 20; i++) {
-      await store.hit(`old:${String(i)}`, MINUTE);
+      await store.hit(`old:${String(i)}`, 1, MINUTE);
     }
     advance(MINUTE);
     // At most 8 entries are checked per write, so the 20 ended counters go over several writes.
-    await store.hit("new:0", MINUTE);
+    await store.hit("new:0", 1, MINUTE);
     expect(store.size).toBe(13);
-    await store.hit("new:1", MINUTE);
+    await store.hit("new:1", 1, MINUTE);
     expect(store.size).toBe(6);
-    await store.hit("new:2", MINUTE);
-    await store.hit("new:3", MINUTE);
+    await store.hit("new:2", 1, MINUTE);
+    await store.hit("new:3", 1, MINUTE);
     expect(store.size).toBe(4);
+  });
+});
+
+describe("MemoryStore.hit bounds", () => {
+  // GCRA with a burst of max cannot promise max requests in every interval of length per: a client
+  // that spends its burst, then waits and spends what has refilled, gets up to 2 * max - 1 in `per`.
+  // What it does promise is the bound below, which has no doubling at a window boundary.
+  it("accepts at most max + floor(length / interval) requests in any interval", () => {
+    const scenario = fc.record({
+      max: fc.integer({ min: 1, max: 10 }),
+      interval: fc.integer({ min: 1, max: 300 }),
+      gaps: fc.array(fc.integer({ min: 0, max: 600 }), { minLength: 1, maxLength: 120 }),
+    });
+    return fc.assert(
+      fc.asyncProperty(scenario, async ({ max, interval, gaps }) => {
+        const windowMs = max * interval;
+        const { store, advance } = createStore();
+        const accepted: number[] = [];
+        let at = 0;
+        for (const gap of gaps) {
+          at += gap;
+          advance(gap);
+          if ((await store.hit("k", max, windowMs)).allowed) {
+            accepted.push(at);
+          }
+        }
+        for (const start of accepted) {
+          for (const length of [0, interval - 1, windowMs / 2, windowMs - 1, windowMs]) {
+            const inside = accepted.filter((time) => time >= start && time <= start + length).length;
+            expect(inside).toBeLessThanOrEqual(max + Math.floor(length / interval));
+          }
+        }
+      }),
+    );
+  });
+
+  it("never lets in more than max at the same instant", () => {
+    return fc.assert(
+      fc.asyncProperty(fc.integer({ min: 1, max: 10 }), fc.integer({ min: 1, max: 20 }), async (max, extra) => {
+        const { store } = createStore();
+        let allowed = 0;
+        for (let i = 0; i < max + extra; i++) {
+          if ((await store.hit("k", max, 60_000)).allowed) {
+            allowed++;
+          }
+        }
+        expect(allowed).toBe(max);
+      }),
+    );
+  });
+
+  it("tells a client to retry at a time that works", () => {
+    return fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 10 }),
+        fc.integer({ min: 1, max: 300 }),
+        fc.array(fc.integer({ min: 0, max: 600 }), { maxLength: 60 }),
+        async (max, interval, gaps) => {
+          const { store, advance } = createStore();
+          const windowMs = max * interval;
+          for (const gap of gaps) {
+            advance(gap);
+            const verdict = await store.hit("k", max, windowMs);
+            if (!verdict.allowed) {
+              // One millisecond early is still refused, and exactly on time passes.
+              advance(verdict.retryAfterMs - 1);
+              expect((await store.hit("k", max, windowMs)).allowed).toBe(false);
+              advance(1);
+              expect((await store.hit("k", max, windowMs)).allowed).toBe(true);
+            }
+          }
+        },
+      ),
+    );
   });
 });
 
@@ -302,7 +421,7 @@ describe("MemoryStore actor space", () => {
     await store.addScore("attacker", 80, HALF_LIFE, RETENTION);
     const calls = await countMapCalls(async () => {
       for (let i = 0; i < 100_000; i++) {
-        await store.hit(key("ip", i), MINUTE);
+        await store.hit(key("ip", i), 1, MINUTE);
       }
     });
     expect(calls.iterators).toBeLessThan(1_000);
@@ -316,15 +435,15 @@ describe("MemoryStore actor space", () => {
   it("rewrites a hot counter in place when the store is full", async () => {
     const { store } = createStore();
     for (let i = 0; i < 75_000; i++) {
-      await store.hit(key("ip", i), MINUTE);
+      await store.hit(key("ip", i), 1, MINUTE);
     }
     const calls = await countMapCalls(async () => {
       for (let i = 0; i < 100_000; i++) {
-        await store.hit("ip:attacker", MINUTE);
+        await store.hit("ip:attacker", 1, MINUTE);
       }
     });
     expect(calls.writes).toBeLessThan(1_000);
-    await expect(store.hit("ip:attacker", MINUTE)).resolves.toMatchObject({ count: 100_001 });
+    await expect(store.hit("ip:attacker", 1, MINUTE)).resolves.toMatchObject({ allowed: false });
   });
 
   it("rewrites a hot score in place when the actor space is full", async () => {
@@ -459,7 +578,12 @@ describe("MemoryStore actor space", () => {
 
   it("never holds more than maxKeys keys", () => {
     const operation = fc.oneof(
-      fc.record({ kind: fc.constant("hit" as const), key: fc.nat({ max: 30 }), windowMs: fc.integer({ min: 1, max: 5_000 }) }),
+      fc.record({
+        kind: fc.constant("hit" as const),
+        key: fc.nat({ max: 30 }),
+        max: fc.integer({ min: 1, max: 10 }),
+        windowMs: fc.integer({ min: 1, max: 5_000 }),
+      }),
       fc.record({
         kind: fc.constant("addScore" as const),
         key: fc.nat({ max: 30 }),
@@ -475,7 +599,7 @@ describe("MemoryStore actor space", () => {
         for (const op of operations) {
           switch (op.kind) {
             case "hit":
-              await store.hit(`k${String(op.key)}`, op.windowMs);
+              await store.hit(`k${String(op.key)}`, op.max, op.windowMs);
               break;
             case "addScore":
               await store.addScore(`a${String(op.key)}`, op.points, 1_000, op.ttlMs);
@@ -498,7 +622,13 @@ describe("MemoryStore arguments", () => {
   const { store } = createStore();
 
   it.each([[0], [-1], [Number.NaN], [Infinity], ["60000"]])("rejects the windowMs %j", async (windowMs) => {
-    await expect(store.hit("ip:a", windowMs as number)).rejects.toThrow("egide: windowMs must be a positive finite number");
+    await expect(store.hit("ip:a", 5, windowMs as number)).rejects.toThrow(
+      "egide: windowMs must be a positive finite number",
+    );
+  });
+
+  it.each([[0], [-1], [1.5], [Number.NaN], [Infinity], ["5"]])("rejects the max %j", async (max) => {
+    await expect(store.hit("ip:a", max as number, MINUTE)).rejects.toThrow("egide: max must be a positive integer");
   });
 
   it.each([[-1], [Number.NaN], [Infinity], ["5"]])("rejects the points %j", async (points) => {
@@ -518,7 +648,7 @@ describe("MemoryStore arguments", () => {
 
   it("rejects keys that are not strings", async () => {
     const notAString = 1 as unknown as string;
-    await expect(store.hit(notAString, MINUTE)).rejects.toThrow("egide: key must be a string");
+    await expect(store.hit(notAString, 5, MINUTE)).rejects.toThrow("egide: key must be a string");
     await expect(store.addScore(notAString, 5, HALF_LIFE, RETENTION)).rejects.toThrow("egide: actor must be a string");
     await expect(store.getScore(notAString, HALF_LIFE)).rejects.toThrow("egide: actor must be a string");
     await expect(store.isolate(notAString, MINUTE)).rejects.toThrow("egide: actor must be a string");
@@ -534,11 +664,11 @@ describe("MemoryStore with a clock that returns NaN", () => {
   it("does not keep the entries it wrote forever", async () => {
     let time = Number.NaN;
     const store = new MemoryStore({ now: () => time });
-    await store.hit("ip:a", MINUTE);
+    await store.hit("ip:a", 1, MINUTE);
     await store.addScore("actor", 50, HALF_LIFE, RETENTION);
     await store.isolate("actor", MINUTE);
     time = 1_000_000;
-    await expect(store.hit("ip:a", MINUTE)).resolves.toEqual({ count: 1, resetMs: MINUTE });
+    await expect(store.hit("ip:a", 1, MINUTE)).resolves.toEqual({ allowed: true, retryAfterMs: 0 });
     await expect(store.getScore("actor", HALF_LIFE)).resolves.toBe(0);
     await expect(store.isIsolated("actor")).resolves.toBe(false);
     expect(store.size).toBe(1);
@@ -548,7 +678,7 @@ describe("MemoryStore with a clock that returns NaN", () => {
 describe("MemoryStore against a plain model", () => {
   // Without eviction the store must answer like a Map that never forgets, read through the same rules.
   interface Model {
-    counters: Map<string, { count: number; resetAt: number }>;
+    counters: Map<string, number>;
     scores: Map<string, { score: number; at: number; expiresAt: number }>;
     isolations: Map<string, number>;
   }
@@ -568,7 +698,7 @@ describe("MemoryStore against a plain model", () => {
   const points = fc.constantFrom(3, 5, 7, 11, 25, 50, 80);
   const actor = fc.nat({ max: 5 }).map((index) => key("a", index));
   const operation = fc.oneof(
-    fc.record({ kind: fc.constant("hit" as const), key: fc.nat({ max: 5 }).map((index) => key("k", index)), windowMs: fc.integer({ min: 1, max: 5_000 }) }),
+    fc.record({ kind: fc.constant("hit" as const), key: fc.nat({ max: 5 }) }),
     fc.record({ kind: fc.constant("addScore" as const), actor, points, ttlMs: fc.integer({ min: 1, max: 5_000 }) }),
     fc.record({ kind: fc.constant("getScore" as const), actor }),
     fc.record({ kind: fc.constant("isolate" as const), actor, ttlMs: fc.integer({ min: 1, max: 5_000 }) }),
@@ -585,13 +715,18 @@ describe("MemoryStore against a plain model", () => {
         for (const op of operations) {
           switch (op.kind) {
             case "hit": {
-              const entry = model.counters.get(op.key);
-              const next =
-                entry !== undefined && now < entry.resetAt
-                  ? { count: entry.count + 1, resetAt: entry.resetAt }
-                  : { count: 1, resetAt: now + op.windowMs };
-              model.counters.set(op.key, next);
-              expect(await store.hit(op.key, op.windowMs)).toEqual({ count: next.count, resetMs: next.resetAt - now });
+              // A key always has the same limit, as a route does. The window divides by max exactly.
+              const max = (op.key % 3) + 1;
+              const windowMs = max * 400;
+              const name = key("k", op.key);
+              const tat = Math.max(model.counters.get(name) ?? now, now);
+              const excess = tat - now - (windowMs - windowMs / max);
+              if (excess > 0) {
+                expect(await store.hit(name, max, windowMs)).toEqual({ allowed: false, retryAfterMs: excess });
+              } else {
+                model.counters.set(name, tat + windowMs / max);
+                expect(await store.hit(name, max, windowMs)).toEqual({ allowed: true, retryAfterMs: 0 });
+              }
               break;
             }
             case "addScore": {

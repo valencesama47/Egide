@@ -3,7 +3,7 @@ import { resolveCoreOptions, resolveRateLimit, type CoreOptions } from "../src/o
 import type { Store } from "../src/types.js";
 
 const store: Store = {
-  hit: () => Promise.resolve({ count: 1, resetMs: 1_000 }),
+  hit: () => Promise.resolve({ allowed: true, retryAfterMs: 0 }),
   addScore: () => Promise.resolve(0),
   getScore: () => Promise.resolve(0),
   isolate: () => Promise.resolve(),
