@@ -26,7 +26,7 @@ describe("defineRoute", () => {
       routeId: "GET /accounts/:id",
       paramNames: ["id"],
       schemas: { params, query: undefined, body: undefined },
-      limit: { max: 60, windowMs: 60_000 },
+      limit: { max: 60, windowMs: 60_000, onStoreFailure: "allow" },
       handler,
       isPublic: false,
       who,
@@ -162,6 +162,8 @@ describe("defineRoute", () => {
     });
 
     it.each([
+      [{ max: 1, per: "1m", onStoreFailure: "deny" }, 'egide: GET /accounts/:id: limit.onStoreFailure must be "allow" or "refuse"'],
+      [{ max: 1, per: "1m", burst: 2 }, 'egide: GET /accounts/:id: limit has an unknown key "burst", expected max, per or onStoreFailure'],
       [{ max: 0, per: "1m" }, "egide: GET /accounts/:id: limit.max must be a positive integer"],
       [{ max: 1, per: "1 minute" }, "egide: GET /accounts/:id: limit.per must be a duration greater than 0"],
       ["60/1m", "egide: GET /accounts/:id: limit must be an object with max and per"],

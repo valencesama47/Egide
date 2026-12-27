@@ -33,7 +33,7 @@ export interface StoreGuard {
 const FAILED: StoreResult<never> = Object.freeze({ ok: false });
 
 // Long enough to stop hammering a store that is down, short enough that limits come back quickly.
-const COOL_DOWN_MS = 2_000;
+export const COOL_DOWN_MS = 2_000;
 // Same bound as storeTimeoutMs. Above 2^31 - 1 ms, setTimeout would also fire after 1 ms.
 const MAX_TIMEOUT_MS = 10_000;
 const ALERT_INTERVAL_MS = 60_000;
