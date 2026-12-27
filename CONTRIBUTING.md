@@ -22,6 +22,7 @@ Build before linting or testing: typed lint and the `@egide-js/express` tests re
 | `pnpm typecheck` | Type-checks sources, tests, examples and scripts |
 | `pnpm lint` | ESLint with typed rules, no warning allowed |
 | `pnpm test` | Vitest with coverage (90% minimum in every published package) and type tests (`*.test-d.ts`) |
+| `EGIDE_REDIS_URL=redis://127.0.0.1:6379 pnpm test` | Also runs the [Redis store example](examples/redis-store) tests, which are skipped without a server |
 | `pnpm bench` | Measures what Egide adds to a request and fails above 5 ms at the 95th percentile. Needs a build |
 | `pnpm check:package` | Checks the publish rules of every package (see below) |
 | `pnpm changeset` | Adds a changeset for your change |

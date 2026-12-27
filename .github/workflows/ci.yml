@@ -34,6 +34,17 @@ jobs:
       fail-fast: false
       matrix:
         node: [24, 26]
+    # The Redis store example is tested against a real server.
+    services:
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,6 +60,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+        env:
+          EGIDE_REDIS_URL: redis://127.0.0.1:6379
       # The budget is far above the usual result, so only a very large regression fails.
       - run: pnpm bench
       - name: Pack published packages

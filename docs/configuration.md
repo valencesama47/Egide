@@ -7,7 +7,7 @@ An invalid value or an unknown option throws at startup.
 | Option | Required | Default | Meaning |
 | --- | --- | --- | --- |
 | `mode` | Yes | | `"enforce"`, or `"observe"` to log what the rate limits would block without blocking. See [Observe mode](observe-mode.md) |
-| `store` | Yes | | Where counters and scores are kept: `new MemoryStore()` |
+| `store` | Yes | | Where counters and scores are kept: `new MemoryStore()`, or a store of your own, see [Writing a store](#writing-a-store) |
 | `hashKey` | Yes | | Secret used to hash user ids and IP addresses. Generate it with `openssl rand -hex 32`. A key shorter than 32 bytes, with fewer than 10 distinct characters, or containing one of the placeholder words `change`, `example`, `placeholder`, `replace`, `secret` or `default` is refused |
 | `trustProxy` | Yes | | How to find the client IP, see below |
 | `identify` | Yes | | Receives the Express request and returns the user, `{ id: string, ... }`, or `null` for an anonymous caller. May be async. It runs before the body is read |
@@ -39,6 +39,66 @@ A number that is too high has the same effect. One that is too low puts all clie
 ### `MemoryStore`
 
 `new MemoryStore({ maxKeys })` keeps at most `maxKeys` keys, 100,000 by default: three quarters for counters, the rest for scores. Expired keys are dropped.
+
+### Writing a store
+
+`MemoryStore` counts in one process. To run on several processes before the Redis store ships, pass your own object that implements `Store`, exported by `@egide-js/core`. A [Redis implementation](../examples/redis-store) is in the repository as a starting point. A store that lacks one of the five methods is refused at startup.
+
+```ts ignore
+interface Store {
+  hit(key: string, max: number, windowMs: number): Promise<{ allowed: boolean; retryAfterMs: number }>;
+  addScore(actor: string, points: number, halfLifeMs: number, ttlMs: number): Promise<number>;
+  getScore(actor: string, halfLifeMs: number): Promise<number>;
+  isolate(actor: string, ttlMs: number): Promise<void>;
+  isIsolated(actor: string): Promise<boolean>;
+}
+```
+
+| Method | Called | Must do |
+| --- | --- | --- |
+| `hit` | By every limit, `ipLimit` and route limits | Count one request and answer. See [`hit`](#hit) |
+| `addScore` | After each incident | Add `points` to the score of `actor` after decaying it, and return the new score. See [Scores](#scores) |
+| `getScore` | Not yet | Return the decayed score, or 0 |
+| `isolate` | Not yet | Mark `actor` as isolated for `ttlMs`. A shorter isolation never cuts a running one short. Keep it apart from the score of the same actor |
+| `isIsolated` | Not yet | Resolve to `true` while the isolation runs, `false` otherwise. Only exactly `true` will isolate: `1` or `"true"` will not |
+
+`getScore`, `isolate` and `isIsolated` are called by the graduated responses planned for 0.4. Implement them now, so that your store does not break on upgrade.
+
+#### `hit`
+
+A limit of `{ max, per }` is GCRA: a burst of `max`, then one request every `windowMs / max`. Keep one timestamp per key, the theoretical arrival time `tat`, and for each call, with `interval = windowMs / max`:
+
+1. `tat = max(tat, now)`, with `tat = now` for a key you do not know.
+2. If `tat - now > windowMs - interval`, the request is refused: answer `{ allowed: false, retryAfterMs: tat - now - (windowMs - interval) }` rounded up to whole milliseconds, **and write nothing**. A refused request must not delay the retry.
+3. Otherwise store `tat + interval`, let the key expire at that time, and answer `{ allowed: true, retryAfterMs: 0 }`.
+
+Rules:
+
+- **Atomic.** Two requests that arrive together must not both read the same `tat`. In Redis, use one script.
+- **One clock.** Use the clock of the store (`TIME` in Redis), not that of the Node.js process: with several processes, their clocks differ.
+- **Expiry.** A key must disappear once its debt is paid, or the store fills up with every IP address that ever called.
+- **Keys.** They arrive hashed and prefixed (`ip:{hash}` for `ipLimit`, `rl:{route}:{hash}` for a route limit), and scores and isolations use the bare hash. Use them as they are. A fixed prefix of your own is fine; hashing, shortening or changing the case would merge or split limits. Scores and isolations of one actor share the same string, so keep them in separate key spaces.
+- **Arguments.** Egide only passes a positive integer `max`, a positive `windowMs` and strings. Your store does not need to check them. `MemoryStore` does anyway, because a store that rejects on every call keeps the circuit open.
+
+If `hit` resolves to something Egide cannot read, which means `allowed` is not exactly `true` or `false` (`"false"`, `0` and `undefined` included), the result is ignored as if the store were down. A `retryAfterMs` that is not a finite number gives `Retry-After: 1`.
+
+#### Scores
+
+On each incident, Egide calls `addScore(actor, points, halfLifeMs, ttlMs)` with a half-life of 10 minutes and `retentionDays` as the ttl. The new score is `old * 0.5 ^ (elapsed / halfLifeMs) + points`. A score that has decayed to 1 or less is dropped and the call answers 0. An entry lives for `ttlMs` at most, or until its score has decayed to 1: `halfLifeMs * log2(score)` after the write. Expire it in the store rather than sweeping. A non-finite answer is logged as a score of 0.
+
+#### Time budget and failures
+
+All the store calls of one request share `storeTimeoutMs`, 50 ms by default. Time with at least one call in flight counts, and calls made at the same time share the same wait. Make each method one round trip.
+
+- A rejection, or a synchronous throw, is a failure. So is a timeout, unless the call started with less than half the budget left, which is blamed on the request rather than on the store.
+- After a failure, Egide skips the store for 2 seconds, then lets one call through as a probe. A success closes the circuit again.
+- A call that has no budget left is not made.
+- Egide logs `store.unavailable` at most once a minute and goes on without limits and scores, except on routes with [`onStoreFailure: "refuse"`](limits.md#when-the-store-fails).
+- An answer that arrives after the timeout is dropped. The store may still have counted the request.
+
+#### Testing a store
+
+[`store-contract.ts`](../packages/core/test/store-contract.ts) holds the `hit` checks that run against `MemoryStore` and against the Redis example: the burst, the refusal, the exact retry, the refill, and requests that arrive together. It is not published. Copy it into your tests and call `describeHitContract("MyStore", () => ({ store, close }))`; it uses real time, with windows under a second.
 
 ## Routes
 

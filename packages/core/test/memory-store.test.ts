@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { MemoryStore, type MemoryStoreOptions } from "../src/store/memory-store.js";
+import { describeHitContract } from "./store-contract.js";
 
 const MINUTE = 60_000;
 const HALF_LIFE = 10 * MINUTE;
@@ -88,6 +89,8 @@ describe("MemoryStore options", () => {
     expect(() => new MemoryStore({ now: 5 as unknown as () => number })).toThrow("egide: now must be a function");
   });
 });
+
+describeHitContract("MemoryStore", () => ({ store: new MemoryStore() }));
 
 describe("MemoryStore.hit", () => {
   it("lets in a burst of max, then refuses", async () => {

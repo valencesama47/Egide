@@ -43,6 +43,13 @@ export default defineConfig({
       },
       {
         test: {
+          name: "redis-store",
+          root: "examples/redis-store",
+          include: ["test/**/*.test.ts"],
+        },
+      },
+      {
+        test: {
           name: "types",
           include: ["packages/*/test/**/*.test-d.ts"],
           typecheck: {
